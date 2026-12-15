@@ -1,6 +1,7 @@
 package com.xbrowser.turbo
 
 import android.annotation.SuppressLint
+import android.app.DownloadManager
 import android.app.PictureInPictureParams
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -14,6 +15,7 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RectF
 import android.media.AudioManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
@@ -446,6 +448,67 @@ class MainActivity : ComponentActivity() {
                         saveBase64Snapshot(dataUrl)
                     }
                 }
+
+                @JavascriptInterface
+                fun onXVideosStreamsExtracted(
+                    hlsUrl: String,
+                    highMp4: String,
+                    lowMp4: String,
+                    title: String
+                ) {
+                    runOnUiThread {
+                        tab.isXVideosPlayer = true
+                        if (title.isNotBlank()) {
+                            tab.title = title
+                        }
+                        if (highMp4.isNotBlank()) {
+                            tab.directMp4Url = highMp4
+                            tab.addDetectedStream(highMp4, "MP4 HD (url_high)", tab.url)
+                        } else if (lowMp4.isNotBlank() && tab.directMp4Url.isBlank()) {
+                            tab.directMp4Url = lowMp4
+                        }
+                        if (hlsUrl.isNotBlank()) {
+                            tab.addDetectedStream(hlsUrl, "HLS 1080p/HD", tab.url)
+                        }
+                        if (lowMp4.isNotBlank() && lowMp4 != highMp4) {
+                            tab.addDetectedStream(lowMp4, "MP4 SD (url_low)", tab.url)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
+                fun onResolutionInfoDetected(
+                    activeRes: String,
+                    maxRes: String,
+                    minRes: String,
+                    highestUrl: String,
+                    lowestUrl: String
+                ) {
+                    runOnUiThread {
+                        if (activeRes.isNotBlank()) tab.activeResolution = activeRes
+                        if (maxRes.isNotBlank()) tab.maxResolution = maxRes
+                        if (minRes.isNotBlank()) tab.minResolution = minRes
+                        if (highestUrl.isNotBlank()) {
+                            tab.highestStreamUrl = highestUrl
+                            val label = if (maxRes.isNotBlank()) "Luồng $maxRes [Cao nhất]" else "Luồng Cao nhất"
+                            tab.addDetectedStream(highestUrl, label, tab.url)
+                        }
+                        if (lowestUrl.isNotBlank() && lowestUrl != highestUrl) {
+                            tab.lowestStreamUrl = lowestUrl
+                            val label = if (minRes.isNotBlank()) "Luồng $minRes [Thấp nhất]" else "Luồng Thấp nhất"
+                            tab.addDetectedStream(lowestUrl, label, tab.url)
+                        }
+                    }
+                }
+
+                @JavascriptInterface
+                fun onStreamVariantDetected(url: String, label: String) {
+                    runOnUiThread {
+                        if (url.isNotBlank()) {
+                            tab.addDetectedStream(url, label, tab.url)
+                        }
+                    }
+                }
             }, "AndroidVideoBridge")
 
             webViewClient = object : WebViewClient() {
@@ -496,6 +559,15 @@ class MainActivity : ComponentActivity() {
                     url?.let {
                         if (it != "about:blank") {
                             tab.url = it
+                            tab.directMp4Url = ""
+                            tab.isXVideosPlayer = false
+                            tab.qualityMode = StreamQualityMode.MAX_HD
+                            tab.activeResolution = ""
+                            tab.maxResolution = ""
+                            tab.minResolution = ""
+                            tab.highestStreamUrl = ""
+                            tab.lowestStreamUrl = ""
+                            tab.detectedStreams.clear()
                         }
                     }
                     tab.isLoading = true
@@ -746,6 +818,22 @@ class MainActivity : ComponentActivity() {
         runVideoJs(tab, AdBlockEngine.buildSetSpeedJs(nextSpeed))
     }
 
+    private fun cycleQualityMode(tab: BrowserTab) {
+        val next = tab.qualityMode.next()
+        applyExplicitQualityMode(tab, next)
+    }
+
+    private fun applyExplicitQualityMode(tab: BrowserTab, mode: StreamQualityMode) {
+        tab.qualityMode = mode
+        runVideoJs(tab, AdBlockEngine.buildSetQualityModeJs(mode.code))
+        val resHint = when (mode) {
+            StreamQualityMode.MAX_HD -> if (tab.maxResolution.isNotBlank()) " (${tab.maxResolution})" else ""
+            StreamQualityMode.MIN_FAST -> if (tab.minResolution.isNotBlank()) " (${tab.minResolution})" else ""
+            StreamQualityMode.AUTO_OPT -> ""
+        }
+        showTransientStatus("📶 Luồng phát: ${mode.label}$resHint")
+    }
+
     private fun cycleSharpMode(tab: BrowserTab) {
         val next = tab.sharpMode.next()
         tab.sharpMode = next
@@ -871,6 +959,43 @@ class MainActivity : ComponentActivity() {
             } else {
                 showTransientStatus("Không tìm thấy khung Iframe nhúng trên trang này")
             }
+        }
+    }
+
+    private fun downloadVideoMp4(tab: BrowserTab, mp4Url: String) {
+        if (mp4Url.isBlank()) {
+            showTransientStatus("Chưa có liên kết MP4 để tải!")
+            return
+        }
+        runCatching {
+            val cleanTitle = tab.title
+                .ifBlank { "Video" }
+                .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+                .take(40)
+                .trim('_')
+                .ifBlank { "Video" }
+            val fileName = "XBrowser_${cleanTitle}_${System.currentTimeMillis() % 100000}.mp4"
+
+            val request = DownloadManager.Request(Uri.parse(mp4Url)).apply {
+                setTitle(tab.title.ifBlank { fileName })
+                setDescription("Đang tải video MP4 HD từ XBrowser Turbo")
+                setMimeType("video/mp4")
+                setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, fileName)
+                addRequestHeader("User-Agent", tab.webView?.settings?.userAgentString ?: mobileDefaultUserAgent)
+                if (tab.url.isNotBlank()) {
+                    addRequestHeader("Referer", tab.url)
+                    val cookie = CookieManager.getInstance().getCookie(tab.url)
+                    if (!cookie.isNullOrBlank()) {
+                        addRequestHeader("Cookie", cookie)
+                    }
+                }
+            }
+            val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
+            dm.enqueue(request)
+            showTransientStatus("⬇️ Đang tải xuống: $fileName (Download)")
+        }.onFailure { err ->
+            showTransientStatus("Không thể tải MP4: ${err.message ?: "Lỗi DownloadManager"}")
         }
     }
 
@@ -1060,6 +1185,9 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HudChip(activeTab.sharpMode.shortBadge, CinemaColors.Flame) {
                                     cycleSharpMode(activeTab)
+                                }
+                                HudChip("📶 ${activeTab.qualityMode.label}", CinemaColors.Cyan) {
+                                    cycleQualityMode(activeTab)
                                 }
                                 HudChip(
                                     label = if (fullscreenZoomScale > 1.05f) "🔍 ${formatZoom(fullscreenZoomScale)}x" else "🔍 2x",
@@ -1260,6 +1388,11 @@ class MainActivity : ComponentActivity() {
                         showTransientStatus("🎬 Đã mở luồng video trên Trình phát Cinema!")
                     },
                     onCopyStream = { streamUrl -> copyTextToClipboard(streamUrl) },
+                    onDownloadStream = { streamUrl -> downloadVideoMp4(activeTab, streamUrl) },
+                    onSelectQualityMode = { mode ->
+                        applyExplicitQualityMode(activeTab, mode)
+                        showStreamSheet = false
+                    },
                     onOpenDirect = { streamUrl ->
                         showStreamSheet = false
                         loadInputInTab(activeTab, streamUrl)
@@ -1480,6 +1613,9 @@ class MainActivity : ComponentActivity() {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .padding(end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -1489,19 +1625,28 @@ class MainActivity : ComponentActivity() {
                             .clip(CircleShape)
                             .background(if (tab.hasVideo) CinemaColors.Crimson else CinemaColors.TextMuted)
                     )
+                    val resSummary = buildString {
+                        if (tab.activeResolution.isNotBlank()) append(tab.activeResolution)
+                        if (tab.minResolution.isNotBlank() && tab.maxResolution.isNotBlank() && tab.minResolution != tab.maxResolution) {
+                            if (isNotEmpty()) append(" ")
+                            append("(${tab.minResolution}..${tab.maxResolution})")
+                        }
+                    }
+                    val prefix = if (tab.isXVideosPlayer) "XVIDEOS HD" else "VIDEO TURBO"
+                    val timePart = if (tab.videoDurationSec > 0) {
+                        "${formatDuration(tab.videoPositionSec)} / ${formatDuration(tab.videoDurationSec)}"
+                    } else if (tab.hasVideo) {
+                        "Sẵn sàng"
+                    } else {
+                        "Thủ công"
+                    }
                     Text(
-                        text = if (tab.hasVideo) {
-                            if (tab.videoDurationSec > 0) {
-                                "VIDEO TURBO • ${formatDuration(tab.videoPositionSec)} / ${formatDuration(tab.videoDurationSec)}"
-                            } else {
-                                "VIDEO TURBO • Sẵn sàng tăng tốc"
-                            }
-                        } else {
-                            "VIDEO TURBO • Chế độ điều khiển thủ công"
-                        },
-                        color = CinemaColors.TextSecondary,
+                        text = listOf(prefix, resSummary, timePart).filter { it.isNotBlank() }.joinToString(" • "),
+                        color = if (tab.isXVideosPlayer) CinemaColors.Emerald else CinemaColors.TextSecondary,
                         fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Text(
@@ -1522,6 +1667,25 @@ class MainActivity : ComponentActivity() {
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (tab.directMp4Url.isNotBlank()) {
+                    TurboControlButton(
+                        label = "⬇️ Tải MP4 HD",
+                        accent = CinemaColors.Emerald
+                    ) {
+                        downloadVideoMp4(tab, tab.directMp4Url)
+                    }
+                }
+                val qualityBadge = when (tab.qualityMode) {
+                    StreamQualityMode.MAX_HD -> "📶 Cao nhất" + if (tab.maxResolution.isNotBlank()) " (${tab.maxResolution})" else ""
+                    StreamQualityMode.MIN_FAST -> "📶 Thấp nhất" + if (tab.minResolution.isNotBlank()) " (${tab.minResolution})" else ""
+                    StreamQualityMode.AUTO_OPT -> "📶 Tự động"
+                }
+                TurboControlButton(
+                    label = qualityBadge,
+                    accent = if (tab.qualityMode == StreamQualityMode.MIN_FAST) CinemaColors.Emerald else CinemaColors.Cyan
+                ) {
+                    cycleQualityMode(tab)
+                }
                 TurboControlButton(
                     label = "🚀 Nguồn (${tab.detectedStreams.size})",
                     accent = if (tab.detectedStreams.isNotEmpty()) CinemaColors.Crimson else CinemaColors.Cyan
@@ -2743,6 +2907,8 @@ class MainActivity : ComponentActivity() {
         onPopoutIframe: () -> Unit,
         onLaunchCinema: (String) -> Unit,
         onCopyStream: (String) -> Unit,
+        onDownloadStream: (String) -> Unit,
+        onSelectQualityMode: (StreamQualityMode) -> Unit,
         onOpenDirect: (String) -> Unit
     ) {
         Box(
@@ -2792,6 +2958,89 @@ class MainActivity : ComponentActivity() {
                 }
 
                 HorizontalDivider(color = CinemaColors.Border)
+
+                // Detected Resolution Summary & Fast Quality Switcher
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(CinemaColors.BgAmoled)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(13.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Độ phân giải phát hiện",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Đang phát: ${tab.activeResolution.ifBlank { "--" }}",
+                            color = CinemaColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (tab.qualityMode == StreamQualityMode.MAX_HD) CinemaColors.Crimson.copy(alpha = 0.22f)
+                                    else CinemaColors.SurfaceHigh
+                                )
+                                .border(
+                                    1.dp,
+                                    if (tab.qualityMode == StreamQualityMode.MAX_HD) CinemaColors.Crimson else CinemaColors.Border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onSelectQualityMode(StreamQualityMode.MAX_HD) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "🔥 Cao nhất (${tab.maxResolution.ifBlank { "HD" }})",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (tab.qualityMode == StreamQualityMode.MIN_FAST) CinemaColors.Emerald.copy(alpha = 0.22f)
+                                    else CinemaColors.SurfaceHigh
+                                )
+                                .border(
+                                    1.dp,
+                                    if (tab.qualityMode == StreamQualityMode.MIN_FAST) CinemaColors.Emerald else CinemaColors.Border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { onSelectQualityMode(StreamQualityMode.MIN_FAST) }
+                                .padding(vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "⚡ Thấp nhất (${tab.minResolution.ifBlank { "SD" }})",
+                                color = CinemaColors.Emerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
 
                 Box(
                     modifier = Modifier
@@ -2890,6 +3139,24 @@ class MainActivity : ComponentActivity() {
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold
                                         )
+                                    }
+                                    if (stream.type.contains("MP4", ignoreCase = true) || stream.url.contains(".mp4", ignoreCase = true)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(CinemaColors.Flame.copy(alpha = 0.18f))
+                                                .border(1.dp, CinemaColors.Flame, RoundedCornerShape(9.dp))
+                                                .clickable { onDownloadStream(stream.url) }
+                                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                text = "⬇️ Tải",
+                                                color = CinemaColors.Flame,
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
                                     }
                                     Box(
                                         modifier = Modifier

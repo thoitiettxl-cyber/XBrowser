@@ -35,6 +35,21 @@ enum class VideoSharpMode(
     }
 }
 
+enum class StreamQualityMode(
+    val code: String,
+    val label: String
+) {
+    MAX_HD("max", "Cao nhất"),
+    MIN_FAST("min", "Thấp nhất (Siêu mượt)"),
+    AUTO_OPT("auto", "Tự động tối ưu");
+
+    fun next(): StreamQualityMode = when (this) {
+        MAX_HD -> MIN_FAST
+        MIN_FAST -> AUTO_OPT
+        AUTO_OPT -> MAX_HD
+    }
+}
+
 data class SpeedDialItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -70,6 +85,14 @@ class BrowserTab(
     var videoZoomScale by mutableFloatStateOf(1.0f)
     var audioBoostPercent by mutableIntStateOf(100)
     var backgroundPlayEnabled by mutableStateOf(true)
+    var directMp4Url by mutableStateOf("")
+    var isXVideosPlayer by mutableStateOf(false)
+    var qualityMode by mutableStateOf(StreamQualityMode.MAX_HD)
+    var activeResolution by mutableStateOf("")
+    var maxResolution by mutableStateOf("")
+    var minResolution by mutableStateOf("")
+    var highestStreamUrl by mutableStateOf("")
+    var lowestStreamUrl by mutableStateOf("")
     val detectedStreams = mutableStateListOf<DetectedStream>()
 
     var webView: WebView? = null
@@ -78,6 +101,9 @@ class BrowserTab(
         get() = url.isBlank() || url == "about:blank"
 
     fun addDetectedStream(streamUrl: String, type: String, referer: String) {
+        if (type == "MP4" && (directMp4Url.isBlank() || streamUrl.contains("high", ignoreCase = true))) {
+            directMp4Url = streamUrl
+        }
         if (detectedStreams.any { it.url == streamUrl }) return
         detectedStreams.add(0, DetectedStream(url = streamUrl, type = type, referer = referer))
         if (detectedStreams.size > 15) {
@@ -101,6 +127,14 @@ class BrowserTab(
         videoDurationSec = 0
         videoZoomScale = 1.0f
         audioBoostPercent = 100
+        directMp4Url = ""
+        isXVideosPlayer = false
+        qualityMode = StreamQualityMode.MAX_HD
+        activeResolution = ""
+        maxResolution = ""
+        minResolution = ""
+        highestStreamUrl = ""
+        lowestStreamUrl = ""
         detectedStreams.clear()
     }
 }
