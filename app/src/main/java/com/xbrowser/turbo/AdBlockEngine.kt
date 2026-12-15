@@ -541,7 +541,7 @@ object AdBlockEngine {
                         var style = document.createElement('style');
                         style.id = '__xb_adblock_css';
                         style.textContent = [
-                            'ins.adsbygoogle, [id^="ad_"], [id^="ads_"], [class*="popunder"],',
+                            'ins.adsbygoogle, [id^="ad_"], [id^="ads_"], [class*="popunder"]:not(.ignore-popunder):not(#video-player-bg),',
                             '[class*="ad-banner"], [class*="ad_banner"], [class*="banner-ad"],',
                             '[class*="catfish"], [id*="catfish"], [class*="float-ad"], [class*="sticky-ad"], [class*="banner_gif"],',
                             'a[target="_blank"] > img[src*=".gif"], a[target="_blank"] > img[src*=".webp"][width="320"],',
@@ -795,7 +795,7 @@ object AdBlockEngine {
                                 return true;
                             }
                             var t = e.target;
-                            if (t && t.closest && t.closest('button, a, input, [role="button"], .buttons, .progress-bar-container, .video-controls, .xv-player-bar')) {
+                            if (t && t.closest && t.closest('button, a, input, [role="button"], .buttons, .progress-bar-container, .video-controls, .xv-player-bar, .big-buttons, .big-button, .buttons-bar, .settings-menu, .quality-btn')) {
                                 return true;
                             }
                             return false;
@@ -1104,7 +1104,7 @@ object AdBlockEngine {
                                 stallTimer = null;
                                 if (v.paused || v.ended) return;
                                 try {
-                                    var hlsInst = (window.html5player && window.html5player.hls) || window.hls;
+                                    var hlsInst = (window.html5player && (window.html5player.hlsobj || window.html5player.hls)) || window.hls;
                                     if (hlsInst) {
                                         if (typeof hlsInst.startLoad === 'function') hlsInst.startLoad();
                                     } else if (isFinite(v.currentTime) && v.duration && v.currentTime + 0.5 < v.duration) {
@@ -1188,7 +1188,7 @@ object AdBlockEngine {
                             var highestUrl = window.__xbResCache.highestUrl || '';
                             var lowestUrl = window.__xbResCache.lowestUrl || '';
 
-                            var hlsInst = (window.html5player && window.html5player.hls) || window.hls;
+                            var hlsInst = (window.html5player && (window.html5player.hlsobj || window.html5player.hls)) || window.hls;
                             if (hlsInst && hlsInst.levels && hlsInst.levels.length > 0) {
                                 tuneHlsConfig(hlsInst);
                                 var maxH = 0;
@@ -1231,9 +1231,11 @@ object AdBlockEngine {
 
                             var hp = window.html5player;
                             if (hp) {
-                                if (!highestUrl && hp.url_high) highestUrl = hp.url_high;
-                                if (!lowestUrl && hp.url_low) lowestUrl = hp.url_low;
-                                var masterHls = hp.url_hls || hp.hlssrc || '';
+                                var hpHigh = hp.sUrlHigh || hp.url_high || '';
+                                var hpLow = hp.sUrlLow || hp.url_low || '';
+                                if (!highestUrl && hpHigh) highestUrl = hpHigh;
+                                if (!lowestUrl && hpLow) lowestUrl = hpLow;
+                                var masterHls = hp.sUrlHls || hp.url_hls || hp.hlssrc || '';
                                 if (masterHls) parseHlsMasterManifest(masterHls);
                             }
 
@@ -1250,7 +1252,7 @@ object AdBlockEngine {
 
                     window.__xbSetQualityMode = function(mode) {
                         window.__xbQualityMode = mode || 'max';
-                        var hlsInst = (window.html5player && window.html5player.hls) || window.hls;
+                        var hlsInst = (window.html5player && (window.html5player.hlsobj || window.html5player.hls)) || window.hls;
                         if (hlsInst && hlsInst.levels && hlsInst.levels.length > 1) {
                             tuneHlsConfig(hlsInst);
                             if (mode === 'auto') {
@@ -1292,9 +1294,9 @@ object AdBlockEngine {
                             var hp = window.html5player;
                             var targetUrl = '';
                             if (mode === 'min') {
-                                targetUrl = window.__xbResCache.lowestUrl || (hp && hp.url_low) || '';
+                                targetUrl = window.__xbResCache.lowestUrl || (hp && (hp.sUrlLow || hp.url_low)) || '';
                             } else if (mode === 'max') {
-                                targetUrl = window.__xbResCache.highestUrl || (hp && hp.url_high) || '';
+                                targetUrl = window.__xbResCache.highestUrl || (hp && (hp.sUrlHigh || hp.url_high)) || '';
                             }
                             if (hp && typeof hp.setQuality === 'function') {
                                 try { hp.setQuality(mode === 'min' ? 'low' : 'high'); } catch (e) {}
@@ -1320,6 +1322,15 @@ object AdBlockEngine {
                         try {
                             var hp = window.html5player;
                             var xvRoot = document.getElementById('html5video');
+                            var playerBg = document.getElementById('video-player-bg');
+                            [playerBg, xvRoot].forEach(function(el) {
+                                if (!el) return;
+                                if (window.getComputedStyle(el).display === 'none') {
+                                    el.style.setProperty('display', 'block', 'important');
+                                }
+                                el.style.setProperty('visibility', 'visible', 'important');
+                                el.style.setProperty('pointer-events', 'auto', 'important');
+                            });
                             if (!hp && !xvRoot) return;
 
                             if (xvRoot) {
@@ -1330,7 +1341,12 @@ object AdBlockEngine {
                             }
 
                             if (hp) {
-                                ['showAd', 'initAd', 'onAdClick', 'playAd', 'displayAd'].forEach(function(fn) {
+                                hp.disableVideoAds = true;
+                                [
+                                    'showAd', 'initAd', 'onAdClick', 'playAd', 'displayAd',
+                                    'displayPreRollVideoAd', 'loadVideoPreRollAds', 'loadVideoPostRollAds',
+                                    'enableVideoPreRollAds', 'enableVideoPostRollAds', '_checkVideoAdsCommon'
+                                ].forEach(function(fn) {
                                     try {
                                         if (typeof hp[fn] === 'function') {
                                             hp[fn] = function() { return false; };
@@ -1338,25 +1354,30 @@ object AdBlockEngine {
                                     } catch (e) {}
                                 });
 
-                                if (hp.hls) {
-                                    tuneHlsConfig(hp.hls);
+                                var hpHls = hp.hlsobj || hp.hls;
+                                if (hpHls) {
+                                    tuneHlsConfig(hpHls);
                                 }
-                                if (hp.hls && hp.hls.levels && hp.hls.levels.length > 1 && window.__xbQualityMode === 'max') {
+                                if (hpHls && hpHls.levels && hpHls.levels.length > 1 && window.__xbQualityMode === 'max') {
                                     var bestIdx = 0;
                                     var bestH = 0;
-                                    for (var i = 0; i < hp.hls.levels.length; i++) {
-                                        var lh = hp.hls.levels[i].height || 0;
+                                    for (var i = 0; i < hpHls.levels.length; i++) {
+                                        var lh = hpHls.levels[i].height || 0;
                                         if (lh >= bestH) { bestH = lh; bestIdx = i; }
                                     }
                                     if (bestH > 0) {
-                                        hp.hls.nextLevel = bestIdx;
-                                        if (hp.hls.currentLevel !== bestIdx) {
-                                            hp.hls.currentLevel = bestIdx;
+                                        hpHls.nextLevel = bestIdx;
+                                        if (hpHls.currentLevel !== bestIdx) {
+                                            hpHls.currentLevel = bestIdx;
                                         }
                                     }
                                 }
 
-                                if (hp.url_high && !hp.__xbHqApplied && window.__xbQualityMode === 'max') {
+                                var hpHigh = (hp.sUrlHigh || hp.url_high || '').toString();
+                                var hpLow = (hp.sUrlLow || hp.url_low || '').toString();
+                                var hlsUrl = (hp.sUrlHls || hp.url_hls || hp.hlssrc || '').toString();
+
+                                if (hpHigh && !hp.__xbHqApplied && window.__xbQualityMode === 'max') {
                                     hp.__xbHqApplied = true;
                                     try {
                                         if (typeof hp.setQuality === 'function') hp.setQuality('high');
@@ -1365,12 +1386,9 @@ object AdBlockEngine {
 
                                 if (window.__xbXvExtractedUrl !== location.href) {
                                     window.__xbXvExtractedUrl = location.href;
-                                    var hlsUrl = (hp.url_hls || hp.hlssrc || '').toString();
-                                    var highMp4 = (hp.url_high || '').toString();
-                                    var lowMp4 = (hp.url_low || '').toString();
                                     var vTitle = (hp.video_title || document.title || '').toString();
-                                    if ((hlsUrl || highMp4 || lowMp4) && window.AndroidVideoBridge && window.AndroidVideoBridge.onXVideosStreamsExtracted) {
-                                        window.AndroidVideoBridge.onXVideosStreamsExtracted(hlsUrl, highMp4, lowMp4, vTitle);
+                                    if ((hlsUrl || hpHigh || hpLow) && window.AndroidVideoBridge && window.AndroidVideoBridge.onXVideosStreamsExtracted) {
+                                        window.AndroidVideoBridge.onXVideosStreamsExtracted(hlsUrl, hpHigh, hpLow, vTitle);
                                     }
                                     if (hlsUrl) parseHlsMasterManifest(hlsUrl);
                                 }
@@ -1505,7 +1523,7 @@ object AdBlockEngine {
                             v.setAttribute('playsinline', '');
                             v.setAttribute('webkit-playsinline', '');
                             v.playsInline = true;
-                            var isXvPlayer = !!(v.closest && v.closest('#html5video'));
+                            var isXvPlayer = !!(v.closest && v.closest('#html5video, #hlsplayer, #video-player-bg'));
                             if (!isXvPlayer && !v.hasAttribute('controls')) {
                                 v.setAttribute('controls', 'true');
                             }
@@ -1518,7 +1536,7 @@ object AdBlockEngine {
                             var rect = v.getBoundingClientRect();
                             if (rect.width < 240 || rect.height < 135) return;
 
-                            var parent = v.parentElement;
+                            var parent = !isXvPlayer ? v.parentElement : null;
                             if (parent) {
                                 var siblings = parent.querySelectorAll('a, div, iframe, span');
                                 siblings.forEach(function(el) {
