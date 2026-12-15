@@ -58,6 +58,64 @@ object AdBlockEngine {
         "betteradsystem.com",
         "adnium.com",
         "runative.com",
+        "exdynsrv.com",
+        "pt.trafficjunky.net",
+        "pxl.tsyndicate.com",
+        "galaksion.com",
+        "evadav.com",
+        "richads.com",
+        "rollerads.com",
+        "mondiad.com",
+        "zeropark.com",
+        "admaven.com",
+        "pushground.com",
+        "traforama.com",
+        "histats.com",
+        "dtscout.com",
+        "tzegilo.com",
+        "crakrevenue.com",
+        "clksite.com",
+        "adbooth.com",
+        "popmyads.com",
+        "adversal.com",
+        "revenuehits.com",
+        "onclkds.com",
+        "onclickmax.com",
+        "onclickperformance.com",
+        "detracked.com",
+        "retagapp.com",
+        "trackwill.com",
+        "trafficforce.com",
+        "trafficshop.com",
+        "popunderjs.com",
+        "bidswitch.net",
+        "casalemedia.com",
+        "advertising.com",
+        "sharethrough.com",
+        "33across.com",
+        "triplelift.com",
+        "contextweb.com",
+        "sonobi.com",
+        "sovrn.com",
+        "lijit.com",
+        "yieldmo.com",
+        "undertone.com",
+        "gumgum.com",
+        "kargo.com",
+        "mediavine.com",
+        "adthrive.com",
+        "raptive.com",
+        "ezoic.com",
+        "setupad.com",
+        "vdo.ai",
+        "anyclip.com",
+        "connatix.com",
+        "brid.tv",
+        "primis.tech",
+        "adblade.com",
+        "zergnet.com",
+        "dianomi.com",
+        "nativeads.com",
         // General Ad / Tracker / VAST Networks
         "doubleclick.net",
         "googlesyndication.com",
@@ -124,7 +182,32 @@ object AdBlockEngine {
         "88bet",
         "789bet",
         "kubet",
-        "jun88"
+        "jun88",
+        "hi88",
+        "shbet",
+        "f8bet",
+        "mb66",
+        "new88",
+        "adbanner",
+        "camwidget",
+        "livecam",
+        "poptraff",
+        "underpop",
+        "/banners/",
+        "banner_"
+    )
+
+    private val CAM_WIDGET_DOMAINS = listOf(
+        "chaturbate.com",
+        "stripchat.com",
+        "bongacams.com",
+        "livejasmin.com",
+        "cam4.com",
+        "camsoda.com",
+        "jerkmate.com",
+        "flirt4free.com",
+        "streamate.com",
+        "imlive.com"
     )
 
     private val BLOCKED_SCHEMES = setOf(
@@ -188,6 +271,15 @@ object AdBlockEngine {
         }
 
         return BLOCKED_URL_PATTERNS.any { pattern -> lowerUrl.contains(pattern) }
+    }
+
+    fun isCrossDomainCamOrAdWidget(requestUrl: String, pageUrl: String): Boolean {
+        if (requestUrl.isBlank() || pageUrl.isBlank()) return false
+        val reqHost = runCatching { Uri.parse(requestUrl).host?.lowercase() }.getOrNull() ?: return false
+        val pageBase = extractBaseDomain(pageUrl)
+        val reqBase = extractBaseDomain(requestUrl)
+        if (pageBase.isBlank() || reqBase.isBlank() || pageBase == reqBase) return false
+        return CAM_WIDGET_DOMAINS.any { cam -> reqHost == cam || reqHost.endsWith(".$cam") }
     }
 
     fun isVastOrPrerollRequest(url: String): Boolean {
@@ -459,7 +551,9 @@ object AdBlockEngine {
                             '[data-e2e="open-in-app"], [data-sigil*="m-promo"], [id*="m_login_notice"],',
                             'shreddit-experience-tree, xpromo-app-selector, [class*="app-promo"], [class*="open-in-app"],',
                             '#video-ad, .video-ad, #ad-footer, .ad-footer, .ad-support, .sponsor-bottom,',
-                            '.remove-ads, .videoad-title, .player-ad-layer, #taboola-below-video-thumbnails',
+                            '.remove-ads, .videoad-title, .player-ad-layer, #taboola-below-video-thumbnails,',
+                            'a[href*="bet"] > img[src*=".gif"], a[href*="casino"] > img, a[href*="88"] > img[src*=".gif"],',
+                            'a[href*="bet"] > img[src*=".webp"], [class*="sponsor-"], [id*="sponsor-"]',
                             '{ display: none !important; visibility: hidden !important; pointer-events: none !important; }'
                         ].join(' ');
                         (document.head || document.documentElement).appendChild(style);
@@ -566,15 +660,65 @@ object AdBlockEngine {
                         }, 1300);
                     }
 
+                    window.__xbMirrored = window.__xbMirrored || false;
+                    window.__xbFitMode = window.__xbFitMode || 'contain';
+                    window.__xbLoopA = (typeof window.__xbLoopA === 'number') ? window.__xbLoopA : -1;
+                    window.__xbLoopB = (typeof window.__xbLoopB === 'number') ? window.__xbLoopB : -1;
+
+                    window.__xbSetFitMode = function(mode) {
+                        window.__xbFitMode = mode || 'contain';
+                        window.__xbCollectVideos().forEach(function(v) {
+                            v.style.objectFit = window.__xbFitMode;
+                        });
+                    };
+
+                    window.__xbSetMirror = function(mirrored) {
+                        window.__xbMirrored = !!mirrored;
+                        window.__xbCollectVideos().forEach(function(v) {
+                            if (v.__xbZoom) applyVideoTransform(v, false, false);
+                            else v.style.transform = window.__xbMirrored ? 'scaleX(-1)' : '';
+                        });
+                    };
+
+                    window.__xbSetLoop = function(a, b) {
+                        window.__xbLoopA = a;
+                        window.__xbLoopB = b;
+                    };
+
+                    function showSwipeSeekToast(v, deltaSec) {
+                        var toast = document.getElementById('__xb_zoom_badge');
+                        if (!toast) {
+                            toast = document.createElement('div');
+                            toast.id = '__xb_zoom_badge';
+                            toast.style.cssText = 'position:fixed;top:14px;left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(16,19,28,0.88);color:#00E5FF;border:1px solid rgba(0,229,255,0.55);border-radius:16px;padding:6px 14px;font-family:sans-serif;font-size:12px;font-weight:700;pointer-events:none;transition:opacity 0.2s;';
+                            (document.body || document.documentElement).appendChild(toast);
+                        }
+                        var cur = Math.floor(v.currentTime || 0);
+                        var dur = Math.floor(v.duration || 0);
+                        var target = Math.max(0, cur + deltaSec);
+                        if (dur > 0) target = Math.min(dur, target);
+                        var m = Math.floor(target / 60);
+                        var s = target % 60;
+                        var timeStr = (m < 10 ? '0' : '') + m + ':' + (s < 10 ? '0' : '') + s;
+                        toast.textContent = (deltaSec >= 0 ? '⏩ +' : '⏪ ') + deltaSec + 's → ' + timeStr;
+                        toast.style.opacity = '1';
+                        clearTimeout(window.__xbZoomToastTimer);
+                        window.__xbZoomToastTimer = setTimeout(function() {
+                            toast.style.opacity = '0';
+                        }, 1100);
+                    }
+
                     function applyVideoTransform(v, showBadge, smooth) {
                         var z = v.__xbZoom;
                         if (!z) return;
                         v.style.transition = smooth ? 'transform 0.18s cubic-bezier(0.22, 1, 0.36, 1)' : 'none';
+                        if (window.__xbFitMode) v.style.objectFit = window.__xbFitMode;
+                        var flipX = window.__xbMirrored ? -1 : 1;
                         if (z.scale <= 1.02) {
                             z.scale = 1.0;
                             z.tx = 0;
                             z.ty = 0;
-                            v.style.transform = '';
+                            v.style.transform = flipX < 0 ? 'scaleX(-1)' : '';
                             v.style.touchAction = 'pan-y';
                         } else {
                             var baseW = v.clientWidth || 320;
@@ -584,7 +728,8 @@ object AdBlockEngine {
                             z.tx = Math.max(-maxTx, Math.min(maxTx, z.tx));
                             z.ty = Math.max(-maxTy, Math.min(maxTy, z.ty));
                             v.style.transformOrigin = 'center center';
-                            v.style.transform = 'translate3d(' + z.tx.toFixed(1) + 'px,' + z.ty.toFixed(1) + 'px,0) scale(' + z.scale.toFixed(3) + ')';
+                            var sx = z.scale * flipX;
+                            v.style.transform = 'translate3d(' + z.tx.toFixed(1) + 'px,' + z.ty.toFixed(1) + 'px,0) scale(' + sx.toFixed(3) + ',' + z.scale.toFixed(3) + ')';
                             v.style.touchAction = 'none';
                         }
                         if (showBadge) showZoomToast(z.scale);
@@ -785,12 +930,21 @@ object AdBlockEngine {
                                     e.stopPropagation();
                                 } else if (!z.holding2x && z.scale <= 1.05) {
                                     var vr = targetV.getBoundingClientRect();
-                                    if (!z.swipeMode && vr.width >= 260 && vr.height >= 160 && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4) {
-                                        var relX = (z.swipeStartX - vr.left) / vr.width;
-                                        if (relX < 0.28) z.swipeMode = 'brightness';
-                                        else if (relX > 0.72) z.swipeMode = 'volume';
+                                    if (!z.swipeMode && vr.width >= 260 && vr.height >= 160) {
+                                        if (Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+                                            var relX = (z.swipeStartX - vr.left) / vr.width;
+                                            if (relX < 0.28) z.swipeMode = 'brightness';
+                                            else if (relX > 0.72) z.swipeMode = 'volume';
+                                        } else if (Math.abs(dx) > 22 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+                                            z.swipeMode = 'seek';
+                                        }
                                     }
-                                    if (z.swipeMode) {
+                                    if (z.swipeMode === 'seek') {
+                                        z.seekDelta = Math.round(dx * 0.25);
+                                        showSwipeSeekToast(targetV, z.seekDelta);
+                                        e.preventDefault();
+                                        e.stopPropagation();
+                                    } else if (z.swipeMode) {
                                         var stepDelta = (z.swipeLastY - curY) / Math.max(120, vr.height);
                                         z.swipeLastY = curY;
                                         if (window.AndroidVideoBridge) {
@@ -816,6 +970,14 @@ object AdBlockEngine {
                                 showFocalReticle(z.startMidX, z.startMidY, z.scale, false);
                             }
                             if (e.touches.length === 0) {
+                                if (z.swipeMode === 'seek' && z.seekDelta) {
+                                    var next = Math.max(0, (targetV.currentTime || 0) + z.seekDelta);
+                                    if (targetV.duration && isFinite(targetV.duration)) {
+                                        next = Math.min(targetV.duration, next);
+                                    }
+                                    targetV.currentTime = next;
+                                    z.seekDelta = 0;
+                                }
                                 z.panning = false;
                                 z.swipeMode = null;
                                 cancelHold2x(z);
@@ -1216,8 +1378,90 @@ object AdBlockEngine {
                         } catch (e) {}
                     }
 
+                    function boostMultiSitePlayers() {
+                        try {
+                            if (window.__xbMultiExtractedUrl === location.href) return;
+                            var extracted = false;
+                            // 1. Pornhub flashvars_* -> mediaDefinitions
+                            Object.keys(window).forEach(function(k) {
+                                if (k.indexOf('flashvars_') === 0 && window[k] && Array.isArray(window[k].mediaDefinitions)) {
+                                    var fv = window[k];
+                                    var hlsUrl = '';
+                                    var bestMp4 = '';
+                                    var bestQ = 0;
+                                    fv.mediaDefinitions.forEach(function(md) {
+                                        if (!md || !md.videoUrl) return;
+                                        if (md.format === 'hls') {
+                                            if (!hlsUrl) hlsUrl = md.videoUrl;
+                                            if (window.AndroidVideoBridge && window.AndroidVideoBridge.onStreamVariantDetected) {
+                                                window.AndroidVideoBridge.onStreamVariantDetected(md.videoUrl, 'PH HLS ' + (md.quality || 'HD'));
+                                            }
+                                        } else if (md.format === 'mp4') {
+                                            var q = parseInt(md.quality || '0', 10) || 0;
+                                            if (q >= bestQ) { bestQ = q; bestMp4 = md.videoUrl; }
+                                            if (window.AndroidVideoBridge && window.AndroidVideoBridge.onStreamVariantDetected) {
+                                                window.AndroidVideoBridge.onStreamVariantDetected(md.videoUrl, 'PH MP4 ' + (md.quality || '') + 'p');
+                                            }
+                                        }
+                                    });
+                                    if (hlsUrl || bestMp4) {
+                                        extracted = true;
+                                        if (hlsUrl) parseHlsMasterManifest(hlsUrl);
+                                        if (window.AndroidVideoBridge && window.AndroidVideoBridge.onXVideosStreamsExtracted) {
+                                            window.AndroidVideoBridge.onXVideosStreamsExtracted(hlsUrl, bestMp4, '', fv.video_title || document.title || '');
+                                        }
+                                    }
+                                }
+                            });
+
+                            // 2. SpankBang stream_data
+                            if (window.stream_data && typeof window.stream_data === 'object') {
+                                var sd = window.stream_data;
+                                var sbHls = (sd.m3u8 && sd.m3u8[0]) || '';
+                                var sb4k = (sd['4k'] && sd['4k'][0]) || '';
+                                var sb1080 = (sd['1080p'] && sd['1080p'][0]) || '';
+                                var sb720 = (sd['720p'] && sd['720p'][0]) || '';
+                                var sbBestMp4 = sb4k || sb1080 || sb720 || '';
+                                if (sbHls || sbBestMp4) {
+                                    extracted = true;
+                                    if (sbHls) parseHlsMasterManifest(sbHls);
+                                    if (window.AndroidVideoBridge && window.AndroidVideoBridge.onXVideosStreamsExtracted) {
+                                        window.AndroidVideoBridge.onXVideosStreamsExtracted(sbHls, sbBestMp4, sb720, document.title || '');
+                                    }
+                                }
+                            }
+
+                            // 3. Preconnect video stream CDN origins for instant buffering
+                            window.__xbCollectVideos().forEach(function(v) {
+                                if (v.currentSrc && v.currentSrc.indexOf('http') === 0) {
+                                    try {
+                                        var origin = new URL(v.currentSrc).origin;
+                                        if (!document.querySelector('link[rel="preconnect"][href="' + origin + '"]')) {
+                                            var lk = document.createElement('link');
+                                            lk.rel = 'preconnect';
+                                            lk.href = origin;
+                                            (document.head || document.documentElement).appendChild(lk);
+                                        }
+                                    } catch (e) {}
+                                }
+                            });
+
+                            // 4. Clear embed host countdown / fake click overlays (DoodStream, Streamtape, Filemoon, MissAV)
+                            document.querySelectorAll('.countdown, #btn_download, .plyr__poster + div[style*="z-index"]').forEach(function(el) {
+                                if (el.querySelectorAll('video').length === 0 && (el.innerText || '').length < 60) {
+                                    el.style.setProperty('pointer-events', 'none', 'important');
+                                }
+                            });
+
+                            if (extracted) {
+                                window.__xbMultiExtractedUrl = location.href;
+                            }
+                        } catch (e) {}
+                    }
+
                     function boostVideoQuality() {
                         boostXVideosPlayer();
+                        boostMultiSitePlayers();
                         if (window.hls) {
                             tuneHlsConfig(window.hls);
                             if (window.hls.levels && window.hls.levels.length > 1 && window.__xbQualityMode === 'max') {
@@ -1309,6 +1553,9 @@ object AdBlockEngine {
                         }
                         if (window.AndroidVideoBridge) {
                             if (target) {
+                                if (window.__xbLoopA >= 0 && window.__xbLoopB > window.__xbLoopA && target.currentTime >= window.__xbLoopB) {
+                                    target.currentTime = window.__xbLoopA;
+                                }
                                 window.AndroidVideoBridge.onVideoStateChanged(
                                     true,
                                     !target.paused,
@@ -1388,6 +1635,46 @@ object AdBlockEngine {
                 return true;
             }
             return false;
+        })();
+    """.trimIndent()
+
+    fun buildSetFitModeJs(mode: String): String = """
+        (function() {
+            if (window.__xbSetFitMode) {
+                window.__xbSetFitMode('$mode');
+                return true;
+            }
+            return false;
+        })();
+    """.trimIndent()
+
+    fun buildSetMirrorJs(mirrored: Boolean): String = """
+        (function() {
+            if (window.__xbSetMirror) {
+                window.__xbSetMirror($mirrored);
+                return true;
+            }
+            return false;
+        })();
+    """.trimIndent()
+
+    fun buildSetLoopJs(startSec: Int, endSec: Int): String = """
+        (function() {
+            if (window.__xbSetLoop) {
+                window.__xbSetLoop($startSec, $endSec);
+                return true;
+            }
+            return false;
+        })();
+    """.trimIndent()
+
+    fun buildPauseAndMuteAllJs(): String = """
+        (function() {
+            var videos = (window.__xbCollectVideos ? window.__xbCollectVideos() : Array.from(document.querySelectorAll('video')));
+            videos.forEach(function(v) {
+                try { v.pause(); v.muted = true; } catch (e) {}
+            });
+            return true;
         })();
     """.trimIndent()
 

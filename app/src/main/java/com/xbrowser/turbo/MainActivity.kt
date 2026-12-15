@@ -10,6 +10,7 @@ import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
@@ -41,7 +42,9 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.MediaController
 import android.widget.Toast
+import android.widget.VideoView
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -52,9 +55,11 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -105,6 +110,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -117,8 +125,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
 
@@ -159,6 +171,14 @@ class MainActivity : ComponentActivity() {
     private var showTabSheet by mutableStateOf(false)
     private var showUpdateSheet by mutableStateOf(false)
     private var showStreamSheet by mutableStateOf(false)
+    private var showVaultSheet by mutableStateOf(false)
+    private var bossKeyStealthMode by mutableStateOf(false)
+    private var saveToPrivateVault by mutableStateOf(true)
+    private var dnsBoostProvider by mutableStateOf(DnsBoostProvider.CLOUDFLARE)
+    private val vaultItems = mutableStateListOf<VaultMediaItem>()
+    private var activeVaultPreview by mutableStateOf<VaultMediaItem?>(null)
+    private var isDownloadingToVault by mutableStateOf(false)
+    private var vaultDownloadProgress by mutableIntStateOf(0)
     private var backgroundPlayGlobal by mutableStateOf(true)
     private var isCheckingUpdate by mutableStateOf(false)
     private var updateResult by mutableStateOf<AppUpdater.CheckResult?>(null)
@@ -177,6 +197,7 @@ class MainActivity : ComponentActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var showFullscreenHud by mutableStateOf(false)
     private var fullscreenZoomScale by mutableFloatStateOf(1.0f)
+    private var fullscreenTouchLocked by mutableStateOf(false)
     private var fullscreenGestureHud by mutableStateOf<String?>(null)
     private var fullscreenHolding2x by mutableStateOf(false)
     private var fullscreenContainerRef: ZoomableFullscreenFrameLayout? = null
@@ -205,6 +226,7 @@ class MainActivity : ComponentActivity() {
         applyFlagSecure(flagSecureEnabled)
         autoUpdateEnabled = AppUpdater.autoCheck(this)
         updateRepoInput = AppUpdater.repo(this)
+        refreshVaultItems()
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -522,7 +544,9 @@ class MainActivity : ComponentActivity() {
                             view?.post { blockedAdsCount++ }
                             return AdBlockEngine.createEmptyVastResponse()
                         }
-                        if (AdBlockEngine.isAdOrTracker(reqUrl)) {
+                        if (AdBlockEngine.isAdOrTracker(reqUrl) ||
+                            AdBlockEngine.isCrossDomainCamOrAdWidget(reqUrl, tab.url)
+                        ) {
                             view?.post { blockedAdsCount++ }
                             return AdBlockEngine.createEmptyResponse()
                         }
@@ -567,7 +591,12 @@ class MainActivity : ComponentActivity() {
                             tab.minResolution = ""
                             tab.highestStreamUrl = ""
                             tab.lowestStreamUrl = ""
+                            tab.fitMode = VideoFitMode.CONTAIN
+                            tab.isMirrored = false
+                            tab.loopStartSec = -1
+                            tab.loopEndSec = -1
                             tab.detectedStreams.clear()
+                            prewarmDnsHost(it)
                         }
                     }
                     tab.isLoading = true
@@ -782,6 +811,9 @@ class MainActivity : ComponentActivity() {
         }
         fullscreenContainerRef = null
         fullscreenZoomScale = 1.0f
+        fullscreenTouchLocked = false
+        fullscreenHolding2x = false
+        fullscreenGestureHud = null
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         showFullscreenHud = false
@@ -917,6 +949,12 @@ class MainActivity : ComponentActivity() {
         runCatching {
             val base64 = dataUrl.substringAfter(",")
             val bytes = Base64.decode(base64, Base64.DEFAULT)
+            if (saveToPrivateVault) {
+                PrivateVaultManager.saveSnapshotToVault(this, bytes)
+                refreshVaultItems()
+                showTransientStatus("📸 Đã lưu ảnh kín vào Kho Ẩn (không hiện ở Thư viện)!")
+                return
+            }
             val fileName = "XBrowser_Snap_${System.currentTimeMillis()}.png"
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
@@ -1016,6 +1054,119 @@ class MainActivity : ComponentActivity() {
         )
     }
 
+    private fun refreshVaultItems() {
+        vaultItems.clear()
+        vaultItems.addAll(PrivateVaultManager.listItems(this))
+    }
+
+    private fun prewarmDnsHost(url: String) {
+        val provider = dnsBoostProvider
+        if (provider == DnsBoostProvider.OFF) return
+        val host = runCatching { Uri.parse(url).host }.getOrNull() ?: return
+        if (host.isBlank()) return
+        Thread {
+            runCatching {
+                val queryUrl = "${provider.endpoint}?name=$host&type=A"
+                val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 3_500
+                    readTimeout = 3_500
+                    setRequestProperty("Accept", "application/dns-json")
+                }
+                conn.inputStream.use { it.readBytes() }
+                conn.disconnect()
+            }
+        }.start()
+    }
+
+    private fun cycleFitMode(tab: BrowserTab) {
+        val next = tab.fitMode.next()
+        tab.fitMode = next
+        runVideoJs(tab, AdBlockEngine.buildSetFitModeJs(next.code))
+        showTransientStatus("Khung hình: ${next.label}")
+    }
+
+    private fun toggleMirror(tab: BrowserTab) {
+        val next = !tab.isMirrored
+        tab.isMirrored = next
+        runVideoJs(tab, AdBlockEngine.buildSetMirrorJs(next))
+        fullscreenContainerRef?.setMirrored(next)
+        showTransientStatus(if (next) "🪞 Đã lật ngang video" else "🪞 Đã trả video về hướng gốc")
+    }
+
+    private fun cycleAbLoop(tab: BrowserTab) {
+        when {
+            tab.loopStartSec < 0 -> {
+                val a = tab.videoPositionSec.coerceAtLeast(0)
+                tab.loopStartSec = a
+                tab.loopEndSec = -1
+                runVideoJs(tab, AdBlockEngine.buildSetLoopJs(a, -1))
+                showTransientStatus("🔁 Đã đặt điểm A (${formatDuration(a)}) — Chạm lần nữa để đặt B")
+            }
+            tab.loopEndSec < 0 -> {
+                val b = tab.videoPositionSec.coerceAtLeast(tab.loopStartSec + 2)
+                tab.loopEndSec = b
+                runVideoJs(tab, AdBlockEngine.buildSetLoopJs(tab.loopStartSec, b))
+                showTransientStatus("🔁 Lặp đoạn ${formatDuration(tab.loopStartSec)} → ${formatDuration(b)}")
+            }
+            else -> {
+                tab.loopStartSec = -1
+                tab.loopEndSec = -1
+                runVideoJs(tab, AdBlockEngine.buildSetLoopJs(-1, -1))
+                showTransientStatus("🔁 Đã tắt lặp đoạn A–B")
+            }
+        }
+    }
+
+    private fun triggerBossKey() {
+        if (customFullscreenView != null) {
+            exitFullscreen()
+        }
+        tabs.forEach { t ->
+            t.webView?.evaluateJavascript(AdBlockEngine.buildPauseAndMuteAllJs(), null)
+        }
+        showShieldSheet = false
+        showTabSheet = false
+        showStreamSheet = false
+        showUpdateSheet = false
+        showVaultSheet = false
+        activeVaultPreview = null
+        bossKeyStealthMode = true
+    }
+
+    private fun downloadMp4Privately(tab: BrowserTab, mp4Url: String, scope: kotlinx.coroutines.CoroutineScope) {
+        if (isDownloadingToVault) {
+            showTransientStatus("Đang có 1 video tải vào Kho Ẩn, vui lòng chờ...")
+            return
+        }
+        if (mp4Url.isBlank()) return
+        scope.launch {
+            isDownloadingToVault = true
+            vaultDownloadProgress = 0
+            showTransientStatus("⬇️ Đang tải kín vào Kho Ẩn...")
+            val ua = tab.webView?.settings?.userAgentString ?: mobileDefaultUserAgent
+            val cookie = if (tab.url.isNotBlank()) CookieManager.getInstance().getCookie(tab.url) else null
+            runCatching {
+                PrivateVaultManager.downloadMp4ToVault(
+                    context = this@MainActivity,
+                    mp4Url = mp4Url,
+                    titleHint = tab.title,
+                    referer = tab.url,
+                    userAgent = ua,
+                    cookie = cookie
+                ) { got, total ->
+                    vaultDownloadProgress = if (total > 0L) ((got * 100L) / total).toInt().coerceIn(0, 100) else 50
+                }
+            }.onSuccess { file ->
+                isDownloadingToVault = false
+                refreshVaultItems()
+                showTransientStatus("🔒 Đã tải kín vào Kho Ẩn: ${file.name}")
+            }.onFailure { err ->
+                isDownloadingToVault = false
+                showTransientStatus("Lỗi tải vào Kho Ẩn: ${err.message ?: "Không xác định"}")
+            }
+        }
+    }
+
     private suspend fun performUpdateCheck(force: Boolean) {
         if (isCheckingUpdate) return
         isCheckingUpdate = true
@@ -1064,7 +1215,17 @@ class MainActivity : ComponentActivity() {
 
         BackHandler {
             when {
-                customFullscreenView != null -> exitFullscreen()
+                bossKeyStealthMode -> bossKeyStealthMode = false
+                activeVaultPreview != null -> activeVaultPreview = null
+                customFullscreenView != null -> {
+                    if (fullscreenTouchLocked) {
+                        fullscreenTouchLocked = false
+                        fullscreenContainerRef?.isTouchLocked = false
+                    } else {
+                        exitFullscreen()
+                    }
+                }
+                showVaultSheet -> showVaultSheet = false
                 showStreamSheet -> showStreamSheet = false
                 showUpdateSheet -> showUpdateSheet = false
                 showShieldSheet -> showShieldSheet = false
@@ -1082,6 +1243,12 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        // Boss Key Stealth Screen (1-tap cover)
+        if (bossKeyStealthMode) {
+            BossKeyStealthOverlay(onUnlock = { bossKeyStealthMode = false })
+            return
+        }
+
         // Fullscreen Video Mode
         val fsView = customFullscreenView
         if (fsView != null) {
@@ -1097,12 +1264,22 @@ class MainActivity : ComponentActivity() {
                             onZoomChanged = { newScale -> fullscreenZoomScale = newScale },
                             onBrightnessSwipe = { delta -> adjustScreenBrightness(delta) },
                             onVolumeSwipe = { delta -> adjustMediaVolume(delta) },
+                            onHorizontalSeekSwipe = { deltaSec, commit ->
+                                if (commit) {
+                                    runVideoJs(activeTab, AdBlockEngine.buildSeekVideoJs(deltaSec))
+                                    fullscreenGestureHud = if (deltaSec >= 0) "⏩ +${deltaSec}s" else "⏪ ${deltaSec}s"
+                                } else {
+                                    fullscreenGestureHud = if (deltaSec >= 0) "⏩ +${deltaSec}s" else "⏪ ${deltaSec}s"
+                                }
+                            },
                             onHoldSpeed2x = { active ->
                                 fullscreenHolding2x = active
                                 val targetRate = if (active) 2.0f else activeTab.playbackSpeed
                                 runVideoJs(activeTab, AdBlockEngine.buildSetSpeedJs(targetRate))
                             }
                         ).apply {
+                            isTouchLocked = fullscreenTouchLocked
+                            setMirrored(activeTab.isMirrored)
                             fullscreenContainerRef = this
                             (fsView.parent as? ViewGroup)?.removeView(fsView)
                             setTarget(fsView)
@@ -1167,12 +1344,32 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        if (showFullscreenHud) {
+                        if (fullscreenTouchLocked) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color(0xCC0C0F18))
+                                    .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        fullscreenTouchLocked = false
+                                        fullscreenContainerRef?.isTouchLocked = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
+                            ) {
+                                Text(
+                                    text = "🔒 Mở khóa chạm",
+                                    color = CinemaColors.Crimson,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        } else if (showFullscreenHud) {
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(20.dp))
                                     .background(Color(0xCC0C0F18))
                                     .border(1.dp, CinemaColors.Border, RoundedCornerShape(20.dp))
+                                    .horizontalScroll(rememberScrollState())
                                     .padding(horizontal = 10.dp, vertical = 6.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalAlignment = Alignment.CenterVertically
@@ -1195,31 +1392,53 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     toggleFullscreenZoom()
                                 }
+                                HudChip(activeTab.fitMode.label) {
+                                    cycleFitMode(activeTab)
+                                }
+                                HudChip("🪞") {
+                                    toggleMirror(activeTab)
+                                }
+                                HudChip(
+                                    label = if (activeTab.loopEndSec > 0) "🔁 B" else if (activeTab.loopStartSec >= 0) "🔁 A" else "🔁 A-B",
+                                    color = if (activeTab.loopStartSec >= 0) CinemaColors.Emerald else CinemaColors.TextPrimary
+                                ) {
+                                    cycleAbLoop(activeTab)
+                                }
                                 HudChip("🔊 ${activeTab.audioBoostPercent}%", CinemaColors.Flame) {
                                     cycleAudioBoost(activeTab)
                                 }
                                 HudChip("📸", CinemaColors.Cyan) {
                                     runVideoJs(activeTab, AdBlockEngine.buildCaptureVideoFrameJs())
                                 }
+                                HudChip("🔒 Khóa", CinemaColors.TextSecondary) {
+                                    fullscreenTouchLocked = true
+                                    fullscreenContainerRef?.isTouchLocked = true
+                                    showFullscreenHud = false
+                                }
+                                HudChip("🕵️", CinemaColors.Flame) {
+                                    triggerBossKey()
+                                }
                                 HudChip("Thoát ⛶", CinemaColors.Crimson) { exitFullscreen() }
                             }
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .background(Color(0x9910131C))
-                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), CircleShape)
-                                .clickable { showFullscreenHud = !showFullscreenHud },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (showFullscreenHud) "✕" else "⚡",
-                                color = CinemaColors.Cyan,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                        if (!fullscreenTouchLocked) {
+                            Box(
+                                modifier = Modifier
+                                    .size(38.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0x9910131C))
+                                    .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), CircleShape)
+                                    .clickable { showFullscreenHud = !showFullscreenHud },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (showFullscreenHud) "✕" else "⚡",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -1399,6 +1618,27 @@ class MainActivity : ComponentActivity() {
                     }
                 )
             }
+
+            // Private Vault Bottom Overlay
+            AnimatedVisibility(
+                visible = showVaultSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                PrivateVaultOverlay(
+                    onDismiss = { showVaultSheet = false },
+                    onPreviewItem = { item -> activeVaultPreview = item }
+                )
+            }
+
+            // Offline Private Vault Player / Image Viewer
+            val previewItem = activeVaultPreview
+            if (previewItem != null) {
+                VaultMediaPlayerOverlay(
+                    item = previewItem,
+                    onClose = { activeVaultPreview = null }
+                )
+            }
         }
     }
 
@@ -1574,6 +1814,19 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
+            // Boss Key 1-Tap Stealth Button
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                    .clickable { triggerBossKey() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "🕵️", fontSize = 14.sp)
+            }
+
             // 1-Tap Panic Burn Button
             Box(
                 modifier = Modifier
@@ -1598,6 +1851,7 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun VideoTurboDock(tab: BrowserTab) {
+        val dockScope = rememberCoroutineScope()
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1669,11 +1923,37 @@ class MainActivity : ComponentActivity() {
             ) {
                 if (tab.directMp4Url.isNotBlank()) {
                     TurboControlButton(
-                        label = "⬇️ Tải MP4 HD",
+                        label = if (isDownloadingToVault) "⏳ Kho Ẩn $vaultDownloadProgress%" else "⬇️ Kho Ẩn",
                         accent = CinemaColors.Emerald
+                    ) {
+                        downloadMp4Privately(tab, tab.directMp4Url, dockScope)
+                    }
+                    TurboControlButton(
+                        label = "⬇️ MP4",
+                        accent = CinemaColors.Flame
                     ) {
                         downloadVideoMp4(tab, tab.directMp4Url)
                     }
+                }
+                val loopLabel = when {
+                    tab.loopEndSec > 0 -> "🔁 ${formatDuration(tab.loopStartSec)}-${formatDuration(tab.loopEndSec)}"
+                    tab.loopStartSec >= 0 -> "🔁 Đặt B (${formatDuration(tab.loopStartSec)})"
+                    else -> "🔁 A–B"
+                }
+                TurboControlButton(
+                    label = loopLabel,
+                    accent = if (tab.loopStartSec >= 0) CinemaColors.Emerald else CinemaColors.TextPrimary
+                ) {
+                    cycleAbLoop(tab)
+                }
+                TurboControlButton(tab.fitMode.label) {
+                    cycleFitMode(tab)
+                }
+                TurboControlButton(
+                    label = if (tab.isMirrored) "🪞 Đang lật" else "🪞 Lật",
+                    accent = if (tab.isMirrored) CinemaColors.Cyan else CinemaColors.TextPrimary
+                ) {
+                    toggleMirror(tab)
                 }
                 val qualityBadge = when (tab.qualityMode) {
                     StreamQualityMode.MAX_HD -> "📶 Cao nhất" + if (tab.maxResolution.isNotBlank()) " (${tab.maxResolution})" else ""
@@ -1919,42 +2199,62 @@ class MainActivity : ComponentActivity() {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.16f)
-                                else CinemaColors.SurfaceHigh
-                            )
-                            .border(
-                                1.dp,
-                                if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.6f)
-                                else CinemaColors.Border,
-                                RoundedCornerShape(12.dp)
-                            )
-                            .clickable {
-                                showUpdateSheet = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                            .padding(top = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = if (hasUpdate) {
-                                val ver = (updateResult as AppUpdater.CheckResult.UpdateAvailable).info.version
-                                "✨ Có bản cập nhật mới v$ver!"
-                            } else {
-                                "🔄 Kiểm tra cập nhật (v${AppUpdater.currentVersion(this@MainActivity)})"
-                            },
-                            color = if (hasUpdate) CinemaColors.Cyan else CinemaColors.TextSecondary,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = if (hasUpdate) "Cài ngay ›" else "Kiểm tra ›",
-                            color = CinemaColors.Cyan,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.16f)
+                                    else CinemaColors.SurfaceHigh
+                                )
+                                .border(
+                                    1.dp,
+                                    if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.6f)
+                                    else CinemaColors.Border,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { showUpdateSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (hasUpdate) {
+                                    val ver = (updateResult as AppUpdater.CheckResult.UpdateAvailable).info.version
+                                    "✨ Bản mới v$ver"
+                                } else {
+                                    "🔄 Cập nhật v${AppUpdater.currentVersion(this@MainActivity)}"
+                                },
+                                color = if (hasUpdate) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.14f))
+                                .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                .clickable {
+                                    refreshVaultItems()
+                                    showVaultSheet = true
+                                }
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "📁 Kho Ẩn (${vaultItems.size})",
+                                color = CinemaColors.Emerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -2149,9 +2449,9 @@ class MainActivity : ComponentActivity() {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• Bắt link video (.m3u8/.mp4) xuyên mọi Iframe & bung Trình phát Cinema tương thích 12 Web Player.\n" +
-                        "• AdBlock v2.0: giả lập VAST XML rỗng, khóa click ngầm, xóa ép mở App ngoài.\n" +
-                        "• Siêu Nét HD+/4K HDR, Zoom tiêu điểm 2 ngón tay 8.0x, vuốt trái/phải chỉnh Sáng/Âm lượng, giữ 2.0x, Boost âm thanh 300%, phát nền & chụp khung hình.",
+                    text = "• Ultra AdBlock v3.0: 150+ mạng QC, VAST XML rỗng, chặn cam-widget chéo miền & khóa click ngầm.\n" +
+                        "• Bóc link HD/4K đa trang (XVideos, Pornhub, XNXX, SpankBang...) + tải kín vào 📁 Kho Ẩn.\n" +
+                        "• Cử chỉ toàn diện: Zoom tiêu điểm 8x, vuốt ngang tua giây, vuốt trái/phải Sáng/Âm lượng, giữ 2x, lặp A–B, tràn viền, lật gương & nút Ngụy trang 🕵️.",
                     color = CinemaColors.TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -2172,10 +2472,12 @@ class MainActivity : ComponentActivity() {
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .padding(top = 60.dp)
                     .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .background(CinemaColors.Surface)
                     .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .clickable(enabled = false) {}
+                    .verticalScroll(rememberScrollState())
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -2260,6 +2562,86 @@ class MainActivity : ComponentActivity() {
                     checked = forceShowVideoDock
                 ) { enabled ->
                     forceShowVideoDock = enabled
+                }
+
+                ShieldToggleRow(
+                    title = "Lưu Ảnh Chụp Vào Kho Ẩn",
+                    subtitle = "Ảnh chụp khung hình được giấu kín trong app (.nomedia), không lộ ở Thư viện máy",
+                    checked = saveToPrivateVault
+                ) { enabled ->
+                    saveToPrivateVault = enabled
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
+                        .clickable {
+                            dnsBoostProvider = dnsBoostProvider.next()
+                            showTransientStatus("🌐 DNS Tăng tốc: ${dnsBoostProvider.label}")
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🌐 DNS Bảo Mật & Tăng Tốc (DoH)",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Làm ấm kết nối bảo mật: ${dnsBoostProvider.label}",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Text(
+                            text = "Đổi ›",
+                            color = CinemaColors.Cyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.Emerald.copy(alpha = 0.14f))
+                        .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            refreshVaultItems()
+                            showShieldSheet = false
+                            showVaultSheet = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "📁 Mở Kho Video & Ảnh Ẩn (${vaultItems.size} tệp)",
+                            color = CinemaColors.Emerald,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Mở ›",
+                            color = CinemaColors.Emerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
                 }
 
                 Box(
@@ -3198,6 +3580,334 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun BossKeyStealthOverlay(onUnlock: () -> Unit) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFFF7F9FC))
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = { onUnlock() }
+                        )
+                    }
+                    .padding(vertical = 4.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "Báo Công Nghệ 24h",
+                    color = Color(0xFF0F172A),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Text(
+                    text = "Tin mới • Khoa học",
+                    color = Color(0xFF64748B),
+                    fontSize = 12.sp
+                )
+            }
+
+            HorizontalDivider(color = Color(0xFFE2E8F0))
+
+            listOf(
+                "Chuẩn Wi-Fi 7 mới cải thiện độ trễ truyền phát nội dung trực tuyến ra sao?",
+                "So sánh hiệu năng chip di động tiến trình 3nm thế hệ 2026 trên tác vụ AI cục bộ",
+                "Hướng dẫn tối ưu thời lượng pin và màn hình AMOLED khi xem nội dung độ phân giải cao",
+                "Google cập nhật nhân bảo mật WebView hỗ trợ giải mã phần cứng AV1 tiết kiệm băng thông"
+            ).forEachIndexed { idx, headline ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color.White)
+                        .border(1.dp, Color(0xFFE2E8F0), RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "CÔNG NGHỆ • ${idx + 1} giờ trước",
+                        color = Color(0xFF2563EB),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = headline,
+                        color = Color(0xFF1E293B),
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 20.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.weight(1f))
+            Text(
+                text = "Chạm đúp vào tiêu đề \"Báo Công Nghệ 24h\" hoặc bấm Quay lại để tiếp tục",
+                color = Color(0xFF94A3B8),
+                fontSize = 11.sp,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+    }
+
+    @Composable
+    private fun PrivateVaultOverlay(
+        onDismiss: () -> Unit,
+        onPreviewItem: (VaultMediaItem) -> Unit
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "📁 Kho Video & Ảnh Ẩn (${vaultItems.size})",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Lưu kín trong app (.nomedia) — Ẩn hoàn toàn khỏi Thư viện máy",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                if (vaultItems.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                            .padding(18.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Kho Ẩn đang trống.\nDùng nút \"⬇️ Kho Ẩn\" hoặc \"📸 Chụp\" khi xem video để lưu kín tại đây.",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 18.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((vaultItems.size * 76).coerceIn(90, 340).dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(vaultItems, key = { it.file.absolutePath }) { item ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(CinemaColors.BgAmoled)
+                                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(13.dp))
+                                    .clickable { onPreviewItem(item) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = if (item.isVideo) "🎬" else "🖼",
+                                    fontSize = 18.sp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.name,
+                                        color = CinemaColors.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val sizeLabel = if (item.sizeBytes >= 1024L * 1024L) {
+                                        String.format("%.1f MB", item.sizeBytes / (1024f * 1024f))
+                                    } else {
+                                        "${(item.sizeBytes / 1024L).coerceAtLeast(1)} KB"
+                                    }
+                                    Text(
+                                        text = "${if (item.isVideo) "Video MP4" else "Ảnh PNG"} • $sizeLabel",
+                                        color = CinemaColors.TextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Text(
+                                    text = "Xuất",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CinemaColors.SurfaceHigh)
+                                        .clickable {
+                                            val ok = PrivateVaultManager.exportToDownloads(this@MainActivity, item)
+                                            showTransientStatus(
+                                                if (ok) "Đã xuất ra Thư viện máy (Movies/Pictures/XBrowserTurbo)"
+                                                else "Không thể xuất tệp"
+                                            )
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                                Text(
+                                    text = "✕",
+                                    color = CinemaColors.Crimson,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CinemaColors.Crimson.copy(alpha = 0.16f))
+                                        .clickable {
+                                            PrivateVaultManager.deleteItem(item)
+                                            refreshVaultItems()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CinemaColors.Crimson.copy(alpha = 0.18f))
+                            .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+                            .clickable {
+                                PrivateVaultManager.wipeVault(this@MainActivity)
+                                refreshVaultItems()
+                                showTransientStatus("🔥 Đã xóa sạch toàn bộ Kho Ẩn!")
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "🗑 Xóa Sạch Toàn Bộ Kho Ẩn",
+                            color = CinemaColors.Crimson,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun VaultMediaPlayerOverlay(
+        item: VaultMediaItem,
+        onClose: () -> Unit
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+        ) {
+            if (item.isVideo) {
+                AndroidView(
+                    factory = { ctx ->
+                        VideoView(ctx).apply {
+                            val mc = MediaController(ctx)
+                            mc.setAnchorView(this)
+                            setMediaController(mc)
+                            setVideoPath(item.file.absolutePath)
+                            setOnPreparedListener { mp ->
+                                mp.isLooping = true
+                                start()
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                val bmp = androidx.compose.runtime.remember(item.file.absolutePath) {
+                    BitmapFactory.decodeFile(item.file.absolutePath)
+                }
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = item.name,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .background(Color(0x9906070B))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = item.name,
+                    color = CinemaColors.TextPrimary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    text = "✕ Đóng",
+                    color = CinemaColors.Crimson,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(CinemaColors.Surface)
+                        .clickable { onClose() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                )
+            }
+        }
+    }
+
+    @Composable
     private fun NavActionItem(
         symbol: String,
         label: String,
@@ -3260,9 +3970,12 @@ class MainActivity : ComponentActivity() {
         private val onZoomChanged: (Float) -> Unit,
         private val onBrightnessSwipe: (Float) -> Unit,
         private val onVolumeSwipe: (Float) -> Unit,
+        private val onHorizontalSeekSwipe: (Int, Boolean) -> Unit,
         private val onHoldSpeed2x: (Boolean) -> Unit
     ) : FrameLayout(context) {
 
+        var isTouchLocked = false
+        private var mirrored = false
         private var targetView: View? = null
         private var currentScale = 1.0f
         private var tx = 0f
@@ -3277,7 +3990,8 @@ class MainActivity : ComponentActivity() {
         private var reticleY = 0f
         private var showReticle = false
         private var isIntercepting = false
-        private var swipeAxisMode = 0 // 0=none, 1=brightness(left), 2=volume(right)
+        private var swipeAxisMode = 0 // 0=none, 1=brightness(left), 2=volume(right), 3=seek(horizontal)
+        private var pendingSeekSec = 0
         private var holding2x = false
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
@@ -3418,6 +4132,11 @@ class MainActivity : ComponentActivity() {
             invalidate()
         }
 
+        fun setMirrored(mirror: Boolean) {
+            mirrored = mirror
+            applyTransform()
+        }
+
         private fun applyTransform() {
             val view = targetView ?: return
             if (currentScale <= 1.02f) {
@@ -3432,7 +4151,7 @@ class MainActivity : ComponentActivity() {
             }
             view.pivotX = width / 2f
             view.pivotY = height / 2f
-            view.scaleX = currentScale
+            view.scaleX = if (mirrored) -currentScale else currentScale
             view.scaleY = currentScale
             view.translationX = tx
             view.translationY = ty
@@ -3458,6 +4177,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (isTouchLocked) return true
             if (!isIntercepting) {
                 scaleDetector.onTouchEvent(ev)
                 gestureDetector.onTouchEvent(ev)
@@ -3480,6 +4200,7 @@ class MainActivity : ComponentActivity() {
                     downY = ev.y
                     isIntercepting = false
                     swipeAxisMode = 0
+                    pendingSeekSec = 0
                     holding2x = false
                     removeCallbacks(hold2xRunnable)
                     postDelayed(hold2xRunnable, 420L)
@@ -3496,19 +4217,25 @@ class MainActivity : ComponentActivity() {
                         isIntercepting = true
                         return true
                     }
-                    if (currentScale <= 1.05f && !holding2x &&
-                        abs(dy) > touchSlop * 1.5f && abs(dy) > abs(dx) * 1.4f
-                    ) {
-                        val relX = if (width > 0) downX / width.toFloat() else 0.5f
-                        if (relX < 0.30f) {
-                            swipeAxisMode = 1
+                    if (currentScale <= 1.05f && !holding2x) {
+                        if (abs(dy) > touchSlop * 1.5f && abs(dy) > abs(dx) * 1.4f) {
+                            val relX = if (width > 0) downX / width.toFloat() else 0.5f
+                            if (relX < 0.30f) {
+                                swipeAxisMode = 1
+                                isIntercepting = true
+                                lastY = ev.y
+                                return true
+                            } else if (relX > 0.70f) {
+                                swipeAxisMode = 2
+                                isIntercepting = true
+                                lastY = ev.y
+                                return true
+                            }
+                        } else if (abs(dx) > touchSlop * 2f && abs(dx) > abs(dy) * 1.4f &&
+                            (height <= 0 || downY < height - 130f)
+                        ) {
+                            swipeAxisMode = 3
                             isIntercepting = true
-                            lastY = ev.y
-                            return true
-                        } else if (relX > 0.70f) {
-                            swipeAxisMode = 2
-                            isIntercepting = true
-                            lastY = ev.y
                             return true
                         }
                     }
@@ -3527,6 +4254,7 @@ class MainActivity : ComponentActivity() {
         }
 
         override fun onTouchEvent(ev: MotionEvent): Boolean {
+            if (isTouchLocked) return true
             scaleDetector.onTouchEvent(ev)
             if (ev.pointerCount == 1) {
                 gestureDetector.onTouchEvent(ev)
@@ -3538,11 +4266,15 @@ class MainActivity : ComponentActivity() {
                 }
                 MotionEvent.ACTION_MOVE -> {
                     if (!scaleDetector.isInProgress && ev.pointerCount == 1) {
-                        if (swipeAxisMode != 0) {
+                        if (swipeAxisMode == 1 || swipeAxisMode == 2) {
                             val delta = (lastY - ev.y) / height.coerceAtLeast(300).toFloat()
                             lastY = ev.y
                             if (swipeAxisMode == 1) onBrightnessSwipe(delta)
                             else if (swipeAxisMode == 2) onVolumeSwipe(delta)
+                        } else if (swipeAxisMode == 3) {
+                            val sec = ((ev.x - downX) * 0.2f).toInt()
+                            pendingSeekSec = sec
+                            onHorizontalSeekSwipe(sec, false)
                         } else if (currentScale > 1.05f) {
                             tx += ev.x - lastX
                             ty += ev.y - lastY
@@ -3558,6 +4290,10 @@ class MainActivity : ComponentActivity() {
                         holding2x = false
                         onHoldSpeed2x(false)
                     }
+                    if (swipeAxisMode == 3 && pendingSeekSec != 0) {
+                        onHorizontalSeekSwipe(pendingSeekSec, true)
+                    }
+                    pendingSeekSec = 0
                     swipeAxisMode = 0
                     isIntercepting = false
                 }

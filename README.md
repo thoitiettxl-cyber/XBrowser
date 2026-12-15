@@ -1,23 +1,22 @@
-# XBrowser Turbo v1.3.0
+# XBrowser Turbo v1.4.0
 
-Trình duyệt WebView Android ẩn danh siêu tốc (Kotlin + Jetpack Compose) tối ưu phát Video đa nền tảng, tối ưu chuyên biệt XVideos (`html5player`), tự nhận diện độ phân giải cao nhất/thấp nhất & tối ưu luồng phát HLS/MP4, tích hợp AdBlock v2.0, bắt link luồng `.m3u8`/`.mp4` xuyên mọi Iframe, trình phát Cinema, chế độ Siêu Nét HD+/4K HDR, Zoom theo tiêu điểm 2 ngón tay 1.0x–8.0x, cử chỉ vuốt độ sáng/âm lượng, khuếch đại âm thanh 300%, phát nền, tải MP4 HD 1 chạm & tự cập nhật APK qua GitHub Releases.
+Trình duyệt WebView Android ẩn danh siêu tốc (Kotlin + Jetpack Compose) tích hợp **Ultra AdBlock v3.0**, tối ưu phát Video đa nền tảng (Pornhub, SpankBang, XVideos/XNXX, DoodStream, Streamtape, Filemoon, MissAV), tự nhận diện độ phân giải cao nhất/thấp nhất & tối ưu luồng phát HLS/MP4, điều khiển khung hình nâng cao (`A–B Loop`, `Fit/Cover/Fill`, `Lật gương`, `Khóa chạm`, vuốt tua), **Kho lưu trữ ẩn (`.nomedia`)**, **Boss Key ngụy trang 1 chạm**, **Smart Preconnect CDN & DoH** cùng tự cập nhật APK qua GitHub Releases.
 
-## Tính năng nổi bật
+## Tính năng nổi bật v1.4.0
 
-- **Lõi WebView thuần tăng tốc phần cứng (`LAYER_TYPE_HARDWARE`)**: Mở trang tức thì, giữ nguyên luồng phát khi chuyển tab, xoay ngang toàn màn hình giữ nguyên phiên video và hỗ trợ PiP 16:9.
-- **Tối ưu chuyên biệt XVideos & Nhận diện độ phân giải luồng phát**:
-  - Tự ẩn `#video-ad`/quảng cáo player, vô hiệu hóa hàm chèn QC trên `html5player`, bóc trực tiếp `url_hls`, `url_high`, `url_low` và tải MP4 HD (`⬇️ Tải MP4 HD`) qua `DownloadManager`.
-  - Nhận diện độ phân giải đang phát, **Cao nhất** và **Thấp nhất** từ `hls.levels`, `jwplayer` & phân tích trực tiếp Master Playlist `.m3u8`; chuyển đổi 1 chạm giữa **Cao nhất**, **Thấp nhất (Siêu mượt)** và **Tự động tối ưu**.
-  - Tối ưu bộ đệm HLS (`maxBufferLength`, `startFragPrefetch`) kèm **Watchdog chống đứng hình** khi bị `stalled`/`waiting`.
-- **Trình phát Video Đa Nền Tảng**:
-  - Bắt link luồng video gốc (`.m3u8`, `.mpd`, `.mp4`, `.webm`, `.mkv`) xuyên mọi Iframe (`🚀 Nguồn`), hỗ trợ **Bung Iframe toàn trang** và **Trình phát Cinema** riêng.
-  - Bộ điều khiển tương thích 12 Web Player (HTML5, JWPlayer, Video.js, Plyr, FluidPlayer, DPlayer, ArtPlayer, Clappr, Flowplayer, Hls.js, Dash.js, Shaka) & xóa rào cản ép mở App ngoài (YouTube, TikTok, Facebook, X, Reddit...).
-  - **Cử chỉ & Trợ lực**: Vuốt rìa trái chỉnh Độ sáng / rìa phải chỉnh Âm lượng, nhấn giữ 1 ngón tay tăng tốc `2.0x`, khuếch đại âm thanh `100%–300%` (`WebAudio GainNode`), phát nền khi tắt màn hình và chụp khung hình PNG vào thư viện ảnh.
-- **AdBlock v2.0 chuyên trị Web Video**:
-  - Giả lập **VAST 3.0 XML rỗng** (`isVastOrPrerollRequest`) giúp trình phát bỏ qua quảng cáo đầu video không bị chờ timeout.
-  - Khóa bẫy click ngầm (`popMagic`, `BetterJsPop`, listener pop-under), ẩn banner GIF cá cược/catfish, gỡ lớp phủ trong suốt đè video và tự bấm Skip QC.
-  - Mở mượt mọi kết quả tìm kiếm (DuckDuckGo, Google, Bing Video) và liên kết hợp lệ.
-- **Chế độ Siêu Nét HD+ / 4K HDR & Zoom Tiêu Điểm 2 Ngón Tay (`1.0x–8.0x`)**: Lọc nét tích chập SVG GPU + ép luồng chất lượng cao, chụm/tách giữ đúng tâm 2 ngón tay (xuyên lớp phủ `#html5video`) hoặc chạm đúp phóng `2.5x` kèm vòng ngắm Cyan trên cả WebView lẫn Toàn màn hình ngang.
-- **Ẩn danh tự động & Tự cập nhật APK**: Che màn hình Đa nhiệm (`FLAG_SECURE`), dọn sạch Cookie/Cache/WebStorage khi thoát hoặc bấm 🔥, kiểm tra và cài đặt bản mới trực tiếp từ GitHub Releases (`nguyenthanhmrt/XBrowser`).
+- **Ultra AdBlock Engine v3.0 & Multi-Site Extractors**:
+  - Chặn hơn 150 tên miền quảng cáo/popunder/VAST/tracker, chặn widget cam/quảng cáo chéo tên miền (`isCrossDomainCamOrAdWidget`), ẩn banner cá cược/casino/sponsor bằng CSS và giả lập **VAST 3.0 XML rỗng**.
+  - Trích xuất luồng đa nền tảng: Pornhub (`flashvars_*` / `mediaDefinitions`), SpankBang (`stream_data`), XVideos/XNXX (`html5player`), tự gỡ lớp phủ đếm ngược trên trang embed (DoodStream, Streamtape, Filemoon, MissAV).
+- **Điều khiển cảnh quay & khung hình nâng cao**:
+  - Lặp đoạn **A–B Loop** (`🔁 A–B`), chuyển chế độ khung hình **Fit / Cover / Fill** (`📐 Fit`), **Lật gương ngang** (`🪞 Lật`), **Khóa chạm toàn màn hình** (`🔒 Khóa`) và vuốt ngang để tua nhanh trên cả WebView lẫn Toàn màn hình.
+- **Kho lưu trữ ẩn trong ứng dụng (Private Vault)**:
+  - Lưu ảnh chụp khung hình PNG và tải video MP4 ẩn trực tiếp vào thư mục `filesDir/private_vault` có `.nomedia` để ẩn khỏi thư viện ảnh thiết bị.
+  - Trình xem & phát offline ngay trong app (`VideoView`/PNG preview), hỗ trợ xuất ra Downloads hoặc xóa sạch toàn bộ kho chỉ với 1 chạm.
+- **Boss Key / Ngụy trang 1 chạm (`🕵️`)**:
+  - Tạm dừng và tắt tiếng toàn bộ video đang phát, thoát toàn màn hình và chuyển ngay sang giao diện đọc tin `"Báo Công Nghệ 24h"` (chạm đúp tiêu đề hoặc bấm Back để quay lại).
+- **Tăng tốc mạng, Smart Preconnect & DNS-over-HTTPS (DoH)**:
+  - Tự động chèn `<link rel="preconnect">` cho các CDN video và hỗ trợ pre-warm DNS-over-HTTPS với **Cloudflare (`1.1.1.1`)** hoặc **AdGuard** trong phần cài đặt Lá chắn.
+- **Kế thừa trọn bộ nền tảng Turbo v1.3.0**:
+  - Lõi WebView phần cứng (`LAYER_TYPE_HARDWARE`), nhận diện độ phân giải Cao nhất / Thấp nhất / Tự động tối ưu, Watchdog chống đứng hình HLS, bắt link `.m3u8`/`.mp4` xuyên Iframe + Cinema Player, tương thích 12 Web Player, Siêu Nét 4K HDR, Zoom tiêu điểm 2 ngón tay `1.0x–8.0x`, vuốt Sáng/Âm lượng, giữ `2.0x`, khuếch đại âm thanh `300%`, phát nền, `FLAG_SECURE`, ẩn danh 1 chạm 🔥 & tự cập nhật APK.
 
 ![XBrowser Turbo UI Mockup](mockups/xbrowser_turbo_ui.jpg)

@@ -50,6 +50,36 @@ enum class StreamQualityMode(
     }
 }
 
+enum class VideoFitMode(
+    val code: String,
+    val label: String
+) {
+    CONTAIN("contain", "📐 Chuẩn"),
+    COVER("cover", "📐 Tràn viền"),
+    FILL("fill", "📐 Đầy khung");
+
+    fun next(): VideoFitMode = when (this) {
+        CONTAIN -> COVER
+        COVER -> FILL
+        FILL -> CONTAIN
+    }
+}
+
+enum class DnsBoostProvider(
+    val label: String,
+    val endpoint: String
+) {
+    OFF("Mặc định mạng", ""),
+    CLOUDFLARE("Cloudflare 1.1.1.1", "https://cloudflare-dns.com/dns-query"),
+    ADGUARD("AdGuard DNS (Chặn QC)", "https://dns.adguard-dns.com/resolve");
+
+    fun next(): DnsBoostProvider = when (this) {
+        OFF -> CLOUDFLARE
+        CLOUDFLARE -> ADGUARD
+        ADGUARD -> OFF
+    }
+}
+
 data class SpeedDialItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -93,6 +123,10 @@ class BrowserTab(
     var minResolution by mutableStateOf("")
     var highestStreamUrl by mutableStateOf("")
     var lowestStreamUrl by mutableStateOf("")
+    var fitMode by mutableStateOf(VideoFitMode.CONTAIN)
+    var isMirrored by mutableStateOf(false)
+    var loopStartSec by mutableIntStateOf(-1)
+    var loopEndSec by mutableIntStateOf(-1)
     val detectedStreams = mutableStateListOf<DetectedStream>()
 
     var webView: WebView? = null
@@ -135,6 +169,10 @@ class BrowserTab(
         minResolution = ""
         highestStreamUrl = ""
         lowestStreamUrl = ""
+        fitMode = VideoFitMode.CONTAIN
+        isMirrored = false
+        loopStartSec = -1
+        loopEndSec = -1
         detectedStreams.clear()
     }
 }
