@@ -1,0 +1,2787 @@
+package com.xbrowser.turbo
+
+import android.annotation.SuppressLint
+import android.app.PictureInPictureParams
+import android.content.Context
+import android.content.pm.ActivityInfo
+import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color as AndroidColor
+import android.graphics.Paint
+import android.graphics.RectF
+import android.os.Build
+import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.Message
+import android.util.Rational
+import android.view.GestureDetector
+import android.view.MotionEvent
+import android.view.ScaleGestureDetector
+import android.view.View
+import android.view.ViewConfiguration
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.FrameLayout
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import kotlinx.coroutines.launch
+import java.io.File
+import java.net.URLEncoder
+import kotlin.math.abs
+
+private object CinemaColors {
+    val BgAmoled = Color(0xFF06070B)
+    val Surface = Color(0xFF10131C)
+    val SurfaceHigh = Color(0xFF171C29)
+    val Border = Color(0xFF232B3E)
+    val Crimson = Color(0xFFFF2E54)
+    val Flame = Color(0xFFFF6B35)
+    val Cyan = Color(0xFF00E5FF)
+    val Emerald = Color(0xFF00E676)
+    val TextPrimary = Color(0xFFF3F6FC)
+    val TextSecondary = Color(0xFF8E9BB5)
+    val TextMuted = Color(0xFF5D6880)
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val tabs = mutableStateListOf<BrowserTab>()
+    private var activeTabId by mutableStateOf("")
+
+    private var adBlockEnabled by mutableStateOf(true)
+    private var strictTabLock by mutableStateOf(true)
+    private var desktopMode by mutableStateOf(false)
+    private var flagSecureEnabled by mutableStateOf(true)
+    private var forceShowVideoDock by mutableStateOf(false)
+    private var selectedEngine by mutableStateOf(SearchEngine.DUCKDUCKGO)
+
+    private var blockedAdsCount by mutableIntStateOf(0)
+    private var blockedPopupsCount by mutableIntStateOf(0)
+
+    private val speedDials = mutableStateListOf<SpeedDialItem>().apply {
+        addAll(BrowserDefaults.defaultSpeedDials)
+    }
+
+    private var showShieldSheet by mutableStateOf(false)
+    private var showTabSheet by mutableStateOf(false)
+    private var showUpdateSheet by mutableStateOf(false)
+    private var isCheckingUpdate by mutableStateOf(false)
+    private var updateResult by mutableStateOf<AppUpdater.CheckResult?>(null)
+    private var isDownloadingUpdate by mutableStateOf(false)
+    private var downloadBytesGot by mutableLongStateOf(0L)
+    private var downloadBytesTotal by mutableLongStateOf(0L)
+    private var downloadedApkFile by mutableStateOf<File?>(null)
+    private var updateDownloadError by mutableStateOf<String?>(null)
+    private var autoUpdateEnabled by mutableStateOf(true)
+    private var updateRepoInput by mutableStateOf(AppUpdater.DEFAULT_REPO)
+    private var statusBanner by mutableStateOf<String?>(null)
+    private var isInPipMode by mutableStateOf(false)
+
+    // Fullscreen video state
+    private var customFullscreenView by mutableStateOf<View?>(null)
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var showFullscreenHud by mutableStateOf(false)
+    private var fullscreenZoomScale by mutableFloatStateOf(1.0f)
+    private var fullscreenContainerRef: ZoomableFullscreenFrameLayout? = null
+
+    private var webViewHostContainer: FrameLayout? = null
+
+    private val mobileDefaultUserAgent: String by lazy {
+        WebSettings.getDefaultUserAgent(this)
+    }
+
+    private val desktopUserAgent =
+        "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
+    private val speedSteps = listOf(1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#06070B")),
+            navigationBarStyle = SystemBarStyle.dark(AndroidColor.parseColor("#06070B"))
+        )
+
+        applyFlagSecure(flagSecureEnabled)
+        autoUpdateEnabled = AppUpdater.autoCheck(this)
+        updateRepoInput = AppUpdater.repo(this)
+
+        CookieManager.getInstance().apply {
+            setAcceptCookie(true)
+        }
+
+        val initialTab = BrowserTab()
+        tabs.add(initialTab)
+        activeTabId = initialTab.id
+
+        setContent {
+            val darkScheme = darkColorScheme(
+                primary = CinemaColors.Crimson,
+                secondary = CinemaColors.Cyan,
+                background = CinemaColors.BgAmoled,
+                surface = CinemaColors.Surface,
+                onPrimary = Color.White,
+                onBackground = CinemaColors.TextPrimary,
+                onSurface = CinemaColors.TextPrimary
+            )
+
+            MaterialTheme(colorScheme = darkScheme) {
+                XBrowserRoot()
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipMode = isInPictureInPictureMode
+    }
+
+    override fun onDestroy() {
+        val allWebViews = tabs.mapNotNull { it.webView }
+        tabs.forEach { tab ->
+            tab.webView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.destroy()
+            }
+            tab.webView = null
+        }
+        IncognitoCleaner.wipeAllData(applicationContext, allWebViews)
+        super.onDestroy()
+    }
+
+    private fun currentTab(): BrowserTab {
+        return tabs.firstOrNull { it.id == activeTabId } ?: tabs.first()
+    }
+
+    private fun applyFlagSecure(enabled: Boolean) {
+        if (enabled) {
+            window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    private fun showTransientStatus(message: String) {
+        statusBanner = message
+    }
+
+    private fun createNewTab(initialUrl: String = "") {
+        val tab = BrowserTab(initialUrl = initialUrl)
+        tabs.add(tab)
+        activeTabId = tab.id
+        if (initialUrl.isNotBlank()) {
+            loadInputInTab(tab, initialUrl)
+        }
+    }
+
+    private fun closeTab(tabId: String) {
+        val index = tabs.indexOfFirst { it.id == tabId }
+        if (index < 0) return
+
+        val removed = tabs.removeAt(index)
+        removed.webView?.let { wv ->
+            IncognitoCleaner.wipeAllData(applicationContext, listOf(wv))
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.destroy()
+        }
+        removed.webView = null
+
+        if (tabs.isEmpty()) {
+            val fresh = BrowserTab()
+            tabs.add(fresh)
+            activeTabId = fresh.id
+        } else if (activeTabId == tabId) {
+            val nextIdx = index.coerceAtMost(tabs.lastIndex)
+            activeTabId = tabs[nextIdx].id
+        }
+    }
+
+    private fun panicBurnAll() {
+        val allWebViews = tabs.mapNotNull { it.webView }
+        tabs.forEach { tab ->
+            tab.webView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+            }
+        }
+        IncognitoCleaner.wipeAllData(applicationContext, allWebViews)
+        allWebViews.forEach { wv ->
+            runCatching { wv.destroy() }
+        }
+        tabs.clear()
+        val fresh = BrowserTab()
+        tabs.add(fresh)
+        activeTabId = fresh.id
+        blockedAdsCount = 0
+        blockedPopupsCount = 0
+        forceShowVideoDock = false
+        showShieldSheet = false
+        showTabSheet = false
+        showTransientStatus("Đã đốt sạch toàn bộ Cookie, Cache & Lịch sử!")
+    }
+
+    private fun normalizeInputToUrl(rawInput: String): String {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("http://", ignoreCase = true) ||
+            trimmed.startsWith("https://", ignoreCase = true) ||
+            trimmed.startsWith("about:", ignoreCase = true)
+        ) {
+            return trimmed
+        }
+        val looksLikeDomain = !trimmed.contains(' ') &&
+            trimmed.contains('.') &&
+            trimmed.substringAfterLast('.').length >= 2
+        if (looksLikeDomain) {
+            return "https://$trimmed"
+        }
+        val encoded = runCatching { URLEncoder.encode(trimmed, "UTF-8") }.getOrDefault(trimmed)
+        return selectedEngine.searchUrlPrefix + encoded
+    }
+
+    private fun loadInputInTab(tab: BrowserTab, rawInput: String) {
+        val targetUrl = normalizeInputToUrl(rawInput)
+        if (targetUrl.isEmpty()) return
+        tab.url = targetUrl
+        val wv = ensureWebView(tab)
+        wv.loadUrl(targetUrl)
+        syncWebViewVisibility()
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun ensureWebView(tab: BrowserTab): WebView {
+        tab.webView?.let { return it }
+
+        val wv = WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(AndroidColor.parseColor("#06070B"))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                allowFileAccess = false
+                allowContentAccess = false
+                saveFormData = false
+                builtInZoomControls = true
+                displayZoomControls = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                setSupportMultipleWindows(true)
+                javaScriptCanOpenWindowsAutomatically = false
+                cacheMode = WebSettings.LOAD_DEFAULT
+                userAgentString = if (desktopMode) desktopUserAgent else mobileDefaultUserAgent
+            }
+
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+            addJavascriptInterface(object {
+                @JavascriptInterface
+                fun onPopupBlocked() {
+                    runOnUiThread {
+                        blockedPopupsCount++
+                    }
+                }
+
+                @JavascriptInterface
+                fun onVideoStateChanged(
+                    hasVideo: Boolean,
+                    isPlaying: Boolean,
+                    speed: Float,
+                    isMuted: Boolean,
+                    currentSec: Int,
+                    durationSec: Int
+                ) {
+                    runOnUiThread {
+                        tab.hasVideo = hasVideo
+                        tab.isPlaying = isPlaying
+                        tab.playbackSpeed = speed
+                        tab.isMuted = isMuted
+                        tab.videoPositionSec = currentSec.coerceAtLeast(0)
+                        tab.videoDurationSec = durationSec.coerceAtLeast(0)
+                    }
+                }
+
+                @JavascriptInterface
+                fun onVideoZoomChanged(scale: Float) {
+                    runOnUiThread {
+                        tab.videoZoomScale = scale.coerceIn(1.0f, 8.0f)
+                    }
+                }
+            }, "AndroidVideoBridge")
+
+            webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): WebResourceResponse? {
+                    val reqUrl = request?.url?.toString() ?: return null
+                    if (adBlockEnabled) {
+                        if (AdBlockEngine.isVastOrPrerollRequest(reqUrl)) {
+                            view?.post { blockedAdsCount++ }
+                            return AdBlockEngine.createEmptyVastResponse()
+                        }
+                        if (AdBlockEngine.isAdOrTracker(reqUrl)) {
+                            view?.post { blockedAdsCount++ }
+                            return AdBlockEngine.createEmptyResponse()
+                        }
+                    }
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                override fun shouldOverrideUrlLoading(
+                    view: WebView?,
+                    request: WebResourceRequest?
+                ): Boolean {
+                    val targetUrl = request?.url?.toString() ?: return false
+                    val current = view?.url ?: tab.url
+                    val isSuspicious = AdBlockEngine.isSuspiciousRedirect(
+                        currentUrl = current,
+                        targetUrl = targetUrl,
+                        strictTabLock = strictTabLock,
+                        hasUserGesture = request.hasGesture()
+                    )
+                    if (isSuspicious) {
+                        blockedPopupsCount++
+                        return true
+                    }
+                    return false
+                }
+
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    url?.let {
+                        if (it != "about:blank") {
+                            tab.url = it
+                        }
+                    }
+                    tab.isLoading = true
+                    tab.canGoBack = view?.canGoBack() ?: false
+                    tab.canGoForward = view?.canGoForward() ?: false
+                    view?.evaluateJavascript(
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level),
+                        null
+                    )
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    tab.isLoading = false
+                    tab.progress = 100
+                    tab.canGoBack = view?.canGoBack() ?: false
+                    tab.canGoForward = view?.canGoForward() ?: false
+                    url?.let {
+                        if (it != "about:blank") tab.url = it
+                    }
+                    view?.evaluateJavascript(
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level),
+                        null
+                    )
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    tab.progress = newProgress
+                    if (newProgress >= 85) {
+                        view?.evaluateJavascript(
+                            AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level),
+                            null
+                        )
+                    }
+                }
+
+                override fun onReceivedTitle(view: WebView?, title: String?) {
+                    if (!title.isNullOrBlank() && title != "about:blank") {
+                        tab.title = title
+                    }
+                }
+
+                override fun onCreateWindow(
+                    view: WebView?,
+                    isDialog: Boolean,
+                    isUserGesture: Boolean,
+                    resultMsg: Message?
+                ): Boolean {
+                    val immediateHref = view?.hitTestResult?.extra
+                    if (!immediateHref.isNullOrBlank() &&
+                        (immediateHref.startsWith("http://", true) || immediateHref.startsWith("https://", true))
+                    ) {
+                        val blocked = AdBlockEngine.isSuspiciousRedirect(
+                            currentUrl = view.url ?: tab.url,
+                            targetUrl = immediateHref,
+                            strictTabLock = strictTabLock,
+                            hasUserGesture = isUserGesture
+                        )
+                        if (blocked) {
+                            blockedPopupsCount++
+                        } else {
+                            view.loadUrl(immediateHref)
+                        }
+                        return false
+                    }
+
+                    val transport = resultMsg?.obj as? WebView.WebViewTransport
+                    if (transport != null && view != null) {
+                        val tempWebView = WebView(view.context).apply {
+                            settings.javaScriptEnabled = true
+                            var handled = false
+                            webViewClient = object : WebViewClient() {
+                                private fun handleCapturedUrl(capturedUrl: String?): Boolean {
+                                    if (handled || capturedUrl.isNullOrBlank() || capturedUrl == "about:blank") {
+                                        return true
+                                    }
+                                    handled = true
+                                    val blocked = AdBlockEngine.isSuspiciousRedirect(
+                                        currentUrl = view.url ?: tab.url,
+                                        targetUrl = capturedUrl,
+                                        strictTabLock = strictTabLock,
+                                        hasUserGesture = isUserGesture
+                                    )
+                                    if (blocked) {
+                                        blockedPopupsCount++
+                                    } else {
+                                        view.post { view.loadUrl(capturedUrl) }
+                                    }
+                                    post {
+                                        runCatching {
+                                            stopLoading()
+                                            destroy()
+                                        }
+                                    }
+                                    return true
+                                }
+
+                                override fun shouldOverrideUrlLoading(
+                                    tempView: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean = handleCapturedUrl(request?.url?.toString())
+
+                                override fun onPageStarted(
+                                    tempView: WebView?,
+                                    url: String?,
+                                    favicon: Bitmap?
+                                ) {
+                                    handleCapturedUrl(url)
+                                }
+                            }
+                            postDelayed({
+                                if (!handled) {
+                                    handled = true
+                                    runCatching {
+                                        stopLoading()
+                                        destroy()
+                                    }
+                                }
+                            }, 2500L)
+                        }
+                        transport.webView = tempWebView
+                        resultMsg.sendToTarget()
+                        return true
+                    }
+
+                    if (view != null) {
+                        val focusHandler = Handler(Looper.getMainLooper()) { msg ->
+                            val focusedUrl = msg.data?.getString("url")
+                            if (!focusedUrl.isNullOrBlank()) {
+                                val blocked = AdBlockEngine.isSuspiciousRedirect(
+                                    currentUrl = view.url ?: tab.url,
+                                    targetUrl = focusedUrl,
+                                    strictTabLock = strictTabLock,
+                                    hasUserGesture = isUserGesture
+                                )
+                                if (blocked) {
+                                    blockedPopupsCount++
+                                } else {
+                                    view.loadUrl(focusedUrl)
+                                }
+                            }
+                            true
+                        }
+                        view.requestFocusNodeHref(Message.obtain(focusHandler))
+                    }
+                    return false
+                }
+
+                override fun onShowCustomView(view: View?, callback: CustomViewCallback?) {
+                    if (view == null) return
+                    if (customFullscreenView != null) {
+                        callback?.onCustomViewHidden()
+                        return
+                    }
+                    customFullscreenView = view
+                    customViewCallback = callback
+                    showFullscreenHud = false
+                    enterImmersiveLandscape()
+                }
+
+                override fun onHideCustomView() {
+                    exitFullscreen()
+                }
+            }
+        }
+
+        tab.webView = wv
+        webViewHostContainer?.let { host ->
+            if (wv.parent !== host) {
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                host.addView(wv)
+            }
+        }
+        return wv
+    }
+
+    private fun syncWebViewVisibility() {
+        val host = webViewHostContainer ?: return
+        val active = currentTab()
+        tabs.forEach { tab ->
+            val wv = tab.webView ?: return@forEach
+            if (wv.parent !== host) {
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                host.addView(wv)
+            }
+            val shouldBeVisible = tab.id == active.id && !tab.isHomePage
+            wv.visibility = if (shouldBeVisible) View.VISIBLE else View.GONE
+        }
+    }
+
+    private fun enterImmersiveLandscape() {
+        fullscreenZoomScale = 1.0f
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.systemBarsBehavior =
+            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun exitFullscreen() {
+        val view = customFullscreenView
+        if (view != null) {
+            view.scaleX = 1.0f
+            view.scaleY = 1.0f
+            view.translationX = 0f
+            view.translationY = 0f
+            (view.parent as? ViewGroup)?.removeView(view)
+            customFullscreenView = null
+        }
+        fullscreenContainerRef = null
+        fullscreenZoomScale = 1.0f
+        customViewCallback?.onCustomViewHidden()
+        customViewCallback = null
+        showFullscreenHud = false
+
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.show(WindowInsetsCompat.Type.systemBars())
+    }
+
+    private fun enterVideoPip() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            runCatching {
+                enterPictureInPictureMode(params)
+            }.onFailure {
+                Toast.makeText(this, "Thiết bị không hỗ trợ PiP", Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(this, "Yêu cầu Android 8.0+ cho PiP", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun runVideoJs(tab: BrowserTab, script: String) {
+        tab.webView?.evaluateJavascript(script, null)
+    }
+
+    private fun cycleVideoSpeed(tab: BrowserTab) {
+        val currentIdx = speedSteps.indexOfFirst { kotlin.math.abs(it - tab.playbackSpeed) < 0.05f }
+        val nextSpeed = speedSteps[(currentIdx + 1) % speedSteps.size]
+        tab.playbackSpeed = nextSpeed
+        runVideoJs(tab, AdBlockEngine.buildSetSpeedJs(nextSpeed))
+    }
+
+    private fun cycleSharpMode(tab: BrowserTab) {
+        val next = tab.sharpMode.next()
+        tab.sharpMode = next
+        runVideoJs(tab, AdBlockEngine.buildSetSharpModeJs(next.level))
+        showTransientStatus("Độ nét Video: ${next.label}")
+    }
+
+    private fun toggleOrCycleZoom(tab: BrowserTab) {
+        val nextScale = when {
+            tab.videoZoomScale > 1.05f -> 1.0f
+            else -> 2.0f
+        }
+        tab.videoZoomScale = nextScale
+        runVideoJs(tab, AdBlockEngine.buildSetVideoZoomJs(nextScale))
+    }
+
+    private fun toggleFullscreenZoom() {
+        val container = fullscreenContainerRef ?: return
+        val next = if (fullscreenZoomScale > 1.05f) 1.0f else 2.0f
+        container.setZoom(next)
+    }
+
+    private fun toggleDesktopMode() {
+        desktopMode = !desktopMode
+        tabs.forEach { tab ->
+            tab.webView?.let { wv ->
+                wv.settings.userAgentString =
+                    if (desktopMode) desktopUserAgent else mobileDefaultUserAgent
+                if (!tab.isHomePage && tab.id == activeTabId) {
+                    wv.reload()
+                }
+            }
+        }
+        showTransientStatus(
+            if (desktopMode) "Đã bật chế độ Trình duyệt Máy tính (Desktop UA)"
+            else "Đã chuyển về chế độ Di động"
+        )
+    }
+
+    private suspend fun performUpdateCheck(force: Boolean) {
+        if (isCheckingUpdate) return
+        isCheckingUpdate = true
+        updateDownloadError = null
+        val result = AppUpdater.check(this, force = force)
+        isCheckingUpdate = false
+        if (result != null) {
+            updateResult = result
+            if (result is AppUpdater.CheckResult.UpdateAvailable) {
+                showTransientStatus("Có bản cập nhật mới v${result.info.version}!")
+                if (!force) {
+                    showUpdateSheet = true
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun XBrowserRoot() {
+        val activeTab = currentTab()
+        val scope = rememberCoroutineScope()
+
+        LaunchedEffect(Unit) {
+            if (autoUpdateEnabled) {
+                performUpdateCheck(force = false)
+            }
+        }
+
+        LaunchedEffect(activeTabId, activeTab.url, tabs.size) {
+            syncWebViewVisibility()
+        }
+
+        LaunchedEffect(statusBanner) {
+            if (statusBanner != null) {
+                kotlinx.coroutines.delay(2400)
+                statusBanner = null
+            }
+        }
+
+        BackHandler {
+            when {
+                customFullscreenView != null -> exitFullscreen()
+                showUpdateSheet -> showUpdateSheet = false
+                showShieldSheet -> showShieldSheet = false
+                showTabSheet -> showTabSheet = false
+                !activeTab.isHomePage && (activeTab.webView?.canGoBack() == true) -> {
+                    activeTab.webView?.goBack()
+                }
+                !activeTab.isHomePage -> {
+                    activeTab.webView?.stopLoading()
+                    activeTab.resetToHome()
+                    syncWebViewVisibility()
+                }
+                tabs.size > 1 -> closeTab(activeTab.id)
+                else -> finish()
+            }
+        }
+
+        // Fullscreen Video Mode
+        val fsView = customFullscreenView
+        if (fsView != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                AndroidView(
+                    factory = { ctx ->
+                        ZoomableFullscreenFrameLayout(ctx) { newScale ->
+                            fullscreenZoomScale = newScale
+                        }.apply {
+                            fullscreenContainerRef = this
+                            (fsView.parent as? ViewGroup)?.removeView(fsView)
+                            setTarget(fsView)
+                        }
+                    },
+                    modifier = Modifier.fillMaxSize()
+                )
+
+                // Zoom indicator pill in top-left when pinched > 1.05x
+                if (fullscreenZoomScale > 1.05f) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(top = 16.dp, start = 16.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xCC0C0F18))
+                            .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                            .clickable { fullscreenContainerRef?.setZoom(1.0f) }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "🔍 ${formatZoom(fullscreenZoomScale)}x • Đặt lại",
+                            color = CinemaColors.Emerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Compact corner toggle button for Video Turbo HUD in fullscreen
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(top = 16.dp, end = 16.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (showFullscreenHud) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(20.dp))
+                                    .background(Color(0xCC0C0F18))
+                                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(20.dp))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                HudChip("-10s") { runVideoJs(activeTab, AdBlockEngine.buildSeekVideoJs(-10)) }
+                                HudChip("+10s") { runVideoJs(activeTab, AdBlockEngine.buildSeekVideoJs(10)) }
+                                HudChip("+30s") { runVideoJs(activeTab, AdBlockEngine.buildSeekVideoJs(30)) }
+                                HudChip("${formatSpeed(activeTab.playbackSpeed)}x", CinemaColors.Cyan) {
+                                    cycleVideoSpeed(activeTab)
+                                }
+                                HudChip(activeTab.sharpMode.shortBadge, CinemaColors.Flame) {
+                                    cycleSharpMode(activeTab)
+                                }
+                                HudChip(
+                                    label = if (fullscreenZoomScale > 1.05f) "🔍 ${formatZoom(fullscreenZoomScale)}x" else "🔍 2x",
+                                    color = CinemaColors.Emerald
+                                ) {
+                                    toggleFullscreenZoom()
+                                }
+                                HudChip("Thoát ⛶", CinemaColors.Crimson) { exitFullscreen() }
+                            }
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(Color(0x9910131C))
+                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), CircleShape)
+                                .clickable { showFullscreenHud = !showFullscreenHud },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (showFullscreenHud) "✕" else "⚡",
+                                color = CinemaColors.Cyan,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+            return
+        }
+
+        // PiP Mode: render only the WebView content without UI chrome
+        if (isInPipMode) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+            ) {
+                WebViewContainer(modifier = Modifier.fillMaxSize())
+            }
+            return
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CinemaColors.BgAmoled)
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                TopTurboBar(activeTab = activeTab)
+
+                if (activeTab.isLoading && !activeTab.isHomePage) {
+                    LinearProgressIndicator(
+                        progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = CinemaColors.Cyan,
+                        trackColor = CinemaColors.Surface
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                ) {
+                    // Always keep WebView host mounted so tab switches never reload video
+                    WebViewContainer(modifier = Modifier.fillMaxSize())
+
+                    if (activeTab.isHomePage) {
+                        IncognitoHomeDashboard(
+                            onNavigate = { input -> loadInputInTab(activeTab, input) }
+                        )
+                    }
+
+                    // Transient floating toast banner
+                    this@Column.AnimatedVisibility(
+                        visible = statusBanner != null,
+                        enter = fadeIn() + slideInVertically { -it },
+                        exit = fadeOut() + slideOutVertically { -it },
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 10.dp, start = 16.dp, end = 16.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(CinemaColors.SurfaceHigh.copy(alpha = 0.96f))
+                                .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = statusBanner.orEmpty(),
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(
+                    visible = !activeTab.isHomePage && (activeTab.hasVideo || forceShowVideoDock)
+                ) {
+                    VideoTurboDock(tab = activeTab)
+                }
+
+                BottomNavBar(activeTab = activeTab)
+            }
+
+            // Shield & Privacy Settings Bottom Overlay
+            AnimatedVisibility(
+                visible = showShieldSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                ShieldSettingsOverlay(
+                    onDismiss = { showShieldSheet = false }
+                )
+            }
+
+            // Tab Switcher Bottom Overlay
+            AnimatedVisibility(
+                visible = showTabSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                TabSwitcherOverlay(
+                    onDismiss = { showTabSheet = false }
+                )
+            }
+
+            // Update Checker Bottom Overlay
+            AnimatedVisibility(
+                visible = showUpdateSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                UpdateCheckerOverlay(
+                    onDismiss = { showUpdateSheet = false },
+                    onCheckNow = {
+                        scope.launch { performUpdateCheck(force = true) }
+                    },
+                    onDownloadAndInstall = { info ->
+                        if (isDownloadingUpdate) return@UpdateCheckerOverlay
+                        scope.launch {
+                            isDownloadingUpdate = true
+                            updateDownloadError = null
+                            downloadBytesGot = 0L
+                            downloadBytesTotal = info.apkSize
+                            runCatching {
+                                AppUpdater.downloadApk(this@MainActivity, info.apkUrl) { got, total ->
+                                    downloadBytesGot = got
+                                    downloadBytesTotal = total
+                                }
+                            }.onSuccess { apkFile ->
+                                isDownloadingUpdate = false
+                                downloadedApkFile = apkFile
+                                AppUpdater.installApk(this@MainActivity, apkFile)
+                            }.onFailure { err ->
+                                isDownloadingUpdate = false
+                                updateDownloadError = err.message ?: "Lỗi tải file APK"
+                            }
+                        }
+                    },
+                    onOpenUrl = { url ->
+                        showUpdateSheet = false
+                        loadInputInTab(activeTab, url)
+                    }
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun WebViewContainer(modifier: Modifier = Modifier) {
+        AndroidView(
+            factory = { ctx ->
+                FrameLayout(ctx).apply {
+                    webViewHostContainer = this
+                    tabs.forEach { tab ->
+                        tab.webView?.let { wv ->
+                            if (wv.parent !== this) {
+                                (wv.parent as? ViewGroup)?.removeView(wv)
+                                addView(wv)
+                            }
+                        }
+                    }
+                }
+            },
+            update = { _ ->
+                syncWebViewVisibility()
+            },
+            modifier = modifier
+        )
+    }
+
+    @Composable
+    private fun TopTurboBar(activeTab: BrowserTab) {
+        var addressInput by androidx.compose.runtime.remember(activeTab.id, activeTab.url) {
+            mutableStateOf(activeTab.url)
+        }
+        val focusManager = LocalFocusManager.current
+        val totalBlocked = blockedAdsCount + blockedPopupsCount
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CinemaColors.BgAmoled)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            // Address / Search Field
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .height(40.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (activeTab.isHomePage) "⚡" else "🔒",
+                    fontSize = 13.sp,
+                    color = CinemaColors.Cyan
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Box(modifier = Modifier.weight(1f)) {
+                    if (addressInput.isEmpty()) {
+                        Text(
+                            text = "Nhập URL hoặc tìm video...",
+                            color = CinemaColors.TextMuted,
+                            fontSize = 13.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    BasicTextField(
+                        value = addressInput,
+                        onValueChange = { addressInput = it },
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 13.sp
+                        ),
+                        cursorBrush = SolidColor(CinemaColors.Cyan),
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+                        keyboardActions = KeyboardActions(
+                            onGo = {
+                                focusManager.clearFocus()
+                                loadInputInTab(activeTab, addressInput)
+                            }
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+
+                if (addressInput.isNotEmpty()) {
+                    Text(
+                        text = "✕",
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 13.sp,
+                        modifier = Modifier
+                            .clickable { addressInput = "" }
+                            .padding(horizontal = 4.dp)
+                    )
+                }
+
+                if (!activeTab.isHomePage) {
+                    Text(
+                        text = if (activeTab.isLoading) "■" else "↻",
+                        color = if (activeTab.isLoading) CinemaColors.Crimson else CinemaColors.Cyan,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable {
+                                if (activeTab.isLoading) {
+                                    activeTab.webView?.stopLoading()
+                                    activeTab.isLoading = false
+                                } else {
+                                    activeTab.webView?.reload()
+                                }
+                            }
+                            .padding(start = 4.dp)
+                    )
+                }
+            }
+
+            // Shield Badge (AdBlock & Anti-Popup)
+            val shieldActive = adBlockEnabled || strictTabLock
+            Row(
+                modifier = Modifier
+                    .height(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (shieldActive) CinemaColors.Emerald.copy(alpha = 0.14f)
+                        else CinemaColors.Surface
+                    )
+                    .border(
+                        1.dp,
+                        if (shieldActive) CinemaColors.Emerald.copy(alpha = 0.45f)
+                        else CinemaColors.Border,
+                        RoundedCornerShape(12.dp)
+                    )
+                    .clickable { showShieldSheet = true }
+                    .padding(horizontal = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(text = "🛡", fontSize = 13.sp)
+                Text(
+                    text = totalBlocked.toString(),
+                    color = if (shieldActive) CinemaColors.Emerald else CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            // Tab Switcher Pill
+            Box(
+                modifier = Modifier
+                    .size(width = 34.dp, height = 38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                    .clickable { showTabSheet = true },
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(21.dp)
+                        .border(1.5.dp, CinemaColors.TextPrimary, RoundedCornerShape(5.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = tabs.size.toString(),
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // 1-Tap Panic Burn Button
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(
+                                CinemaColors.Crimson.copy(alpha = 0.25f),
+                                CinemaColors.Flame.copy(alpha = 0.22f)
+                            )
+                        )
+                    )
+                    .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
+                    .clickable { panicBurnAll() },
+                contentAlignment = Alignment.Center
+            ) {
+                Text(text = "🔥", fontSize = 16.sp)
+            }
+        }
+    }
+
+    @Composable
+    private fun VideoTurboDock(tab: BrowserTab) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(CinemaColors.Surface)
+                .border(1.dp, CinemaColors.Border)
+                .padding(vertical = 7.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (tab.hasVideo) CinemaColors.Crimson else CinemaColors.TextMuted)
+                    )
+                    Text(
+                        text = if (tab.hasVideo) {
+                            if (tab.videoDurationSec > 0) {
+                                "VIDEO TURBO • ${formatDuration(tab.videoPositionSec)} / ${formatDuration(tab.videoDurationSec)}"
+                            } else {
+                                "VIDEO TURBO • Sẵn sàng tăng tốc"
+                            }
+                        } else {
+                            "VIDEO TURBO • Chế độ điều khiển thủ công"
+                        },
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+                Text(
+                    text = "${formatSpeed(tab.playbackSpeed)}x",
+                    color = CinemaColors.Cyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TurboControlButton("-10s") {
+                    runVideoJs(tab, AdBlockEngine.buildSeekVideoJs(-10))
+                }
+                TurboControlButton("+10s") {
+                    runVideoJs(tab, AdBlockEngine.buildSeekVideoJs(10))
+                }
+                TurboControlButton("+30s", accent = CinemaColors.Cyan) {
+                    runVideoJs(tab, AdBlockEngine.buildSeekVideoJs(30))
+                }
+                TurboControlButton("+60s", accent = CinemaColors.Cyan) {
+                    runVideoJs(tab, AdBlockEngine.buildSeekVideoJs(60))
+                }
+                TurboControlButton(
+                    label = "⚡ ${formatSpeed(tab.playbackSpeed)}x",
+                    accent = CinemaColors.Flame
+                ) {
+                    cycleVideoSpeed(tab)
+                }
+                TurboControlButton(
+                    label = tab.sharpMode.shortBadge,
+                    accent = if (tab.sharpMode == VideoSharpMode.OFF) CinemaColors.TextSecondary else CinemaColors.Flame
+                ) {
+                    cycleSharpMode(tab)
+                }
+                TurboControlButton(
+                    label = if (tab.videoZoomScale > 1.05f) "🔍 ${formatZoom(tab.videoZoomScale)}x ↺" else "🔍 Zoom 2x",
+                    accent = if (tab.videoZoomScale > 1.05f) CinemaColors.Cyan else CinemaColors.TextPrimary
+                ) {
+                    toggleOrCycleZoom(tab)
+                }
+                TurboControlButton("🧹 Xóa lớp phủ", accent = CinemaColors.Emerald) {
+                    tab.webView?.evaluateJavascript(AdBlockEngine.buildForceCleanOverlaysJs()) { res ->
+                        val count = res?.trim()?.toIntOrNull() ?: 0
+                        showTransientStatus(
+                            if (count > 0) "Đã gỡ $count lớp phủ quảng cáo đè Video"
+                            else "Đã quét & tối ưu khung phát Video"
+                        )
+                    }
+                }
+                TurboControlButton("⛶ Ngang") {
+                    runVideoJs(tab, AdBlockEngine.buildRequestFullscreenJs())
+                }
+                TurboControlButton("🖼 PiP") {
+                    enterVideoPip()
+                }
+                TurboControlButton(if (tab.isMuted) "🔇 Đang tắt" else "🔊 Âm thanh") {
+                    val nextMute = !tab.isMuted
+                    tab.isMuted = nextMute
+                    runVideoJs(tab, AdBlockEngine.buildSetMutedJs(nextMute))
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun BottomNavBar(activeTab: BrowserTab) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(48.dp)
+                .background(CinemaColors.BgAmoled)
+                .border(1.dp, CinemaColors.Border)
+                .padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            NavActionItem(
+                symbol = "◀",
+                label = "Lùi",
+                enabled = !activeTab.isHomePage && activeTab.canGoBack
+            ) {
+                activeTab.webView?.goBack()
+            }
+
+            NavActionItem(
+                symbol = "▶",
+                label = "Tới",
+                enabled = !activeTab.isHomePage && activeTab.canGoForward
+            ) {
+                activeTab.webView?.goForward()
+            }
+
+            NavActionItem(
+                symbol = "⌂",
+                label = "Trang chủ",
+                enabled = !activeTab.isHomePage
+            ) {
+                activeTab.webView?.stopLoading()
+                activeTab.resetToHome()
+                syncWebViewVisibility()
+            }
+
+            NavActionItem(
+                symbol = "🎬",
+                label = "Video Bar",
+                enabled = !activeTab.isHomePage,
+                highlighted = forceShowVideoDock || activeTab.hasVideo
+            ) {
+                forceShowVideoDock = !forceShowVideoDock
+                activeTab.webView?.evaluateJavascript("window.__xbScanVideos && window.__xbScanVideos()", null)
+            }
+
+            val alreadyPinned = speedDials.any { it.url == activeTab.url }
+            NavActionItem(
+                symbol = if (alreadyPinned) "★" else "☆",
+                label = "Ghim tạm",
+                enabled = !activeTab.isHomePage,
+                highlighted = alreadyPinned
+            ) {
+                if (alreadyPinned) {
+                    speedDials.removeAll { it.url == activeTab.url }
+                    showTransientStatus("Đã bỏ ghim khỏi phiên")
+                } else if (activeTab.url.isNotBlank()) {
+                    speedDials.add(
+                        SpeedDialItem(
+                            title = activeTab.title.ifBlank { AdBlockEngine.extractBaseDomain(activeTab.url) },
+                            url = activeTab.url,
+                            accentHex = 0xFF00E5FF
+                        )
+                    )
+                    showTransientStatus("Đã ghim lối tắt tạm trong phiên")
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun IncognitoHomeDashboard(onNavigate: (String) -> Unit) {
+        var homeSearchQuery by androidx.compose.runtime.remember { mutableStateOf("") }
+        val focusManager = LocalFocusManager.current
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(CinemaColors.BgAmoled)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            // Hero Header
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        Brush.linearGradient(
+                            listOf(Color(0xFF151927), Color(0xFF0B0E17))
+                        )
+                    )
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(22.dp))
+                    .padding(18.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column {
+                            Text(
+                                text = "XBROWSER TURBO",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 1.sp
+                            )
+                            Text(
+                                text = "Trình duyệt WebView Ẩn danh • Tối ưu phát Video",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.16f))
+                                .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = "ẨN DANH 100%",
+                                color = CinemaColors.Emerald,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        StatTile(
+                            title = "QC Đã Chặn",
+                            value = blockedAdsCount.toString(),
+                            accent = CinemaColors.Crimson,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            title = "Tab Lạ Khóa",
+                            value = blockedPopupsCount.toString(),
+                            accent = CinemaColors.Cyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            title = "Đa Nhiệm",
+                            value = if (flagSecureEnabled) "CHE" else "MỞ",
+                            accent = CinemaColors.Emerald,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    val hasUpdate = updateResult is AppUpdater.CheckResult.UpdateAvailable
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.16f)
+                                else CinemaColors.SurfaceHigh
+                            )
+                            .border(
+                                1.dp,
+                                if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.6f)
+                                else CinemaColors.Border,
+                                RoundedCornerShape(12.dp)
+                            )
+                            .clickable {
+                                showUpdateSheet = true
+                            }
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (hasUpdate) {
+                                val ver = (updateResult as AppUpdater.CheckResult.UpdateAvailable).info.version
+                                "✨ Có bản cập nhật mới v$ver!"
+                            } else {
+                                "🔄 Kiểm tra cập nhật (v${AppUpdater.currentVersion(this@MainActivity)})"
+                            },
+                            color = if (hasUpdate) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = if (hasUpdate) "Cài ngay ›" else "Kiểm tra ›",
+                            color = CinemaColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Quick Search Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(18.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CinemaColors.BgAmoled)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("🔍", fontSize = 14.sp)
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (homeSearchQuery.isEmpty()) {
+                            Text(
+                                text = "Tìm video hoặc dán đường dẫn trang web...",
+                                color = CinemaColors.TextMuted,
+                                fontSize = 13.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = homeSearchQuery,
+                            onValueChange = { homeSearchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 13.sp),
+                            cursorBrush = SolidColor(CinemaColors.Cyan),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    if (homeSearchQuery.isNotBlank()) {
+                                        focusManager.clearFocus()
+                                        onNavigate(homeSearchQuery)
+                                    }
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(CinemaColors.Crimson)
+                            .clickable {
+                                if (homeSearchQuery.isNotBlank()) {
+                                    focusManager.clearFocus()
+                                    onNavigate(homeSearchQuery)
+                                }
+                            }
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "Đi",
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    SearchEngine.entries.forEach { engine ->
+                        val isSelected = selectedEngine == engine
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    if (isSelected) CinemaColors.Cyan.copy(alpha = 0.16f)
+                                    else CinemaColors.SurfaceHigh
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) CinemaColors.Cyan else CinemaColors.Border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable { selectedEngine = engine }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = engine.badge,
+                                color = if (isSelected) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Speed Dial Shortcuts
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "LỐI TẮT NHANH TRONG PHIÊN",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((((speedDials.size + 1) / 2) * 74).coerceAtLeast(80).dp),
+                    userScrollEnabled = false
+                ) {
+                    items(speedDials, key = { it.id }) { item ->
+                        val accent = Color(item.accentHex)
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(64.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(CinemaColors.Surface)
+                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
+                                .clickable { onNavigate(item.url) }
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(accent.copy(alpha = 0.18f))
+                                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = item.title.take(1).uppercase(),
+                                    color = accent,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = item.title,
+                                    color = CinemaColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = AdBlockEngine.extractBaseDomain(item.url).ifBlank { "Web" },
+                                    color = CinemaColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Features Summary Card
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = "TRỢ LỰC XEM VIDEO KHÔNG QUẢNG CÁO",
+                    color = CinemaColors.Cyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "• AdBlock v2.0: Giả lập VAST XML rỗng bỏ qua QC đầu video, khóa bẫy click ngầm & dọn banner GIF nổi.\n" +
+                        "• Khóa tự động mở tab lạ & chặn nhảy app ngoài (intent://, market://).\n" +
+                        "• Chế độ Siêu Nét HD+/4K HDR lọc nét GPU + Zoom tiêu điểm 2 ngón tay / chạm đúp tới 8.0x.\n" +
+                        "• Thanh Video Turbo: tua +30s/+60s, tốc độ 3.0x, xóa lớp phủ, PiP & 🔥 đốt sạch dấu vết.",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun ShieldSettingsOverlay(onDismiss: () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🛡 Khiên Chặn & Quyền Riêng Tư",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                ShieldToggleRow(
+                    title = "Chặn Quảng Cáo & VAST Video",
+                    subtitle = "Cắt script quảng cáo, banner, tracker trước khi tải (Đã chặn: $blockedAdsCount)",
+                    checked = adBlockEnabled
+                ) { enabled ->
+                    adBlockEnabled = enabled
+                    currentTab().webView?.reload()
+                }
+
+                ShieldToggleRow(
+                    title = "Khóa Mở Tab Lạ & Chống Nhảy Trang",
+                    subtitle = "Khóa window.open, chặn tự chuyển sang web rác/CH Play (Đã khóa: $blockedPopupsCount)",
+                    checked = strictTabLock
+                ) { enabled ->
+                    strictTabLock = enabled
+                    currentTab().webView?.evaluateJavascript(
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, currentTab().sharpMode.level),
+                        null
+                    )
+                }
+
+                ShieldToggleRow(
+                    title = "Che Màn Hình Đa Nhiệm (FLAG_SECURE)",
+                    subtitle = "Ẩn nội dung trình duyệt khi vuốt xem ứng dụng gần đây & chống chụp màn hình",
+                    checked = flagSecureEnabled
+                ) { enabled ->
+                    flagSecureEnabled = enabled
+                    applyFlagSecure(enabled)
+                }
+
+                ShieldToggleRow(
+                    title = "Chế Độ Máy Tính (Desktop UA)",
+                    subtitle = "Giả lập trình duyệt PC để mở trình phát chất lượng cao hơn",
+                    checked = desktopMode
+                ) {
+                    toggleDesktopMode()
+                }
+
+                ShieldToggleRow(
+                    title = "Luôn Hiện Thanh Video Turbo",
+                    subtitle = "Giữ thanh tua nhanh, tốc độ 3x, PiP & xóa lớp phủ luôn hiển thị",
+                    checked = forceShowVideoDock
+                ) { enabled ->
+                    forceShowVideoDock = enabled
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            showShieldSheet = false
+                            showUpdateSheet = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "🔄 Kiểm tra cập nhật (v${AppUpdater.currentVersion(this@MainActivity)})",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Mở ›",
+                            color = CinemaColors.Cyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.Crimson.copy(alpha = 0.2f))
+                        .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                        .clickable { panicBurnAll() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "🔥 Đốt Sạch Toàn Bộ Dấu Vết Phiên Này",
+                        color = CinemaColors.Crimson,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun TabSwitcherOverlay(onDismiss: () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Tab Ẩn Danh (${tabs.size})",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.Cyan.copy(alpha = 0.16f))
+                                .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    createNewTab()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "+ Tab Mới",
+                                color = CinemaColors.Cyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = "Đóng",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 13.sp,
+                            modifier = Modifier
+                                .clickable { onDismiss() }
+                                .padding(6.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height((tabs.size * 68).coerceIn(80, 320).dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(tabs, key = { it.id }) { tab ->
+                        val isSelected = tab.id == activeTabId
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isSelected) CinemaColors.SurfaceHigh
+                                    else CinemaColors.BgAmoled
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isSelected) CinemaColors.Cyan else CinemaColors.Border,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .clickable {
+                                    activeTabId = tab.id
+                                    syncWebViewVisibility()
+                                    onDismiss()
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = tab.title.ifBlank { "Tab Ẩn Danh Mới" },
+                                    color = CinemaColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (tab.isHomePage) "Trang chủ ẩn danh"
+                                    else tab.url,
+                                    color = CinemaColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (tab.hasVideo) {
+                                Text(
+                                    text = "🎬",
+                                    fontSize = 13.sp,
+                                    modifier = Modifier.padding(horizontal = 6.dp)
+                                )
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(CinemaColors.Crimson.copy(alpha = 0.16f))
+                                    .clickable { closeTab(tab.id) },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "✕",
+                                    color = CinemaColors.Crimson,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun UpdateCheckerOverlay(
+        onDismiss: () -> Unit,
+        onCheckNow: () -> Unit,
+        onDownloadAndInstall: (ReleaseInfo) -> Unit,
+        onOpenUrl: (String) -> Unit
+    ) {
+        val focusManager = LocalFocusManager.current
+        val currentVer = AppUpdater.currentVersion(this@MainActivity)
+
+        LaunchedEffect(Unit) {
+            if (updateResult == null && !isCheckingUpdate) {
+                onCheckNow()
+            }
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "🔄 Kiểm Tra Cập Nhật",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Phiên bản hiện tại: v$currentVer",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                // Repo configuration row
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(11.dp))
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (updateRepoInput.isEmpty()) {
+                            Text(
+                                text = "owner/repo (vd: nguyenthanhmrt/XBrowser)",
+                                color = CinemaColors.TextMuted,
+                                fontSize = 12.sp
+                            )
+                        }
+                        BasicTextField(
+                            value = updateRepoInput,
+                            onValueChange = { updateRepoInput = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
+                            cursorBrush = SolidColor(CinemaColors.Cyan),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus()
+                                    AppUpdater.setRepo(this@MainActivity, updateRepoInput)
+                                    updateRepoInput = AppUpdater.repo(this@MainActivity)
+                                    onCheckNow()
+                                }
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.Cyan.copy(alpha = 0.16f))
+                            .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(11.dp))
+                            .clickable {
+                                focusManager.clearFocus()
+                                AppUpdater.setRepo(this@MainActivity, updateRepoInput)
+                                updateRepoInput = AppUpdater.repo(this@MainActivity)
+                                onCheckNow()
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isCheckingUpdate) "Đang dò..." else "Kiểm tra",
+                            color = CinemaColors.Cyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                ShieldToggleRow(
+                    title = "Tự động kiểm tra khi mở ứng dụng",
+                    subtitle = "Kiểm tra bản phát hành mới trên GitHub mỗi 6 giờ",
+                    checked = autoUpdateEnabled
+                ) { enabled ->
+                    autoUpdateEnabled = enabled
+                    AppUpdater.setAutoCheck(this@MainActivity, enabled)
+                }
+
+                // Result Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.BgAmoled)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    when {
+                        isCheckingUpdate -> {
+                            Text(
+                                text = "⏳ Đang kết nối GitHub Releases (${AppUpdater.repo(this@MainActivity)})...",
+                                color = CinemaColors.Cyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+
+                        updateResult is AppUpdater.CheckResult.UpdateAvailable -> {
+                            val info = (updateResult as AppUpdater.CheckResult.UpdateAvailable).info
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "🚀 ${info.name}",
+                                    color = CinemaColors.Emerald,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (info.apkSize > 0L) {
+                                    Text(
+                                        text = String.format("%.1f MB", info.apkSize / (1024f * 1024f)),
+                                        color = CinemaColors.TextSecondary,
+                                        fontSize = 11.sp
+                                    )
+                                }
+                            }
+                            Text(
+                                text = info.notes,
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp,
+                                maxLines = 6,
+                                overflow = TextOverflow.Ellipsis
+                            )
+
+                            if (isDownloadingUpdate) {
+                                val pct = if (downloadBytesTotal > 0L) {
+                                    ((downloadBytesGot.toFloat() / downloadBytesTotal.toFloat()).coerceIn(0f, 1f))
+                                } else 0.1f
+                                LinearProgressIndicator(
+                                    progress = { pct },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(6.dp)
+                                        .clip(RoundedCornerShape(4.dp)),
+                                    color = CinemaColors.Emerald,
+                                    trackColor = CinemaColors.Surface
+                                )
+                                Text(
+                                    text = if (downloadBytesTotal > 0L) {
+                                        "Đang tải: ${(pct * 100).toInt()}%"
+                                    } else {
+                                        "Đang tải APK (${downloadBytesGot / 1024} KB)..."
+                                    },
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 11.sp
+                                )
+                            }
+
+                            updateDownloadError?.let { err ->
+                                Text(
+                                    text = "⚠️ $err",
+                                    color = CinemaColors.Crimson,
+                                    fontSize = 11.sp
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val localFile = downloadedApkFile
+                                if (info.apkUrl.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(CinemaColors.Emerald.copy(alpha = 0.2f))
+                                            .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
+                                            .clickable(enabled = !isDownloadingUpdate) {
+                                                if (localFile != null && localFile.exists()) {
+                                                    AppUpdater.installApk(this@MainActivity, localFile)
+                                                } else {
+                                                    onDownloadAndInstall(info)
+                                                }
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                isDownloadingUpdate -> "Đang tải..."
+                                                localFile != null && localFile.exists() -> "📦 Cài Đặt APK Ngay"
+                                                else -> "⬇️ Tải & Cài Đặt APK"
+                                            },
+                                            color = CinemaColors.Emerald,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(11.dp))
+                                        .background(CinemaColors.SurfaceHigh)
+                                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(11.dp))
+                                        .clickable { onOpenUrl(info.htmlUrl) }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "GitHub",
+                                        color = CinemaColors.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
+                        }
+
+                        updateResult is AppUpdater.CheckResult.UpToDate -> {
+                            val res = updateResult as AppUpdater.CheckResult.UpToDate
+                            Text(
+                                text = "✅ Bạn đang dùng phiên bản mới nhất (v${res.current}).",
+                                color = CinemaColors.Emerald,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        updateResult is AppUpdater.CheckResult.Error -> {
+                            val err = updateResult as AppUpdater.CheckResult.Error
+                            Text(
+                                text = "ℹ️ ${err.message}",
+                                color = CinemaColors.Flame,
+                                fontSize = 12.sp,
+                                lineHeight = 17.sp
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Kiểm tra lại",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CinemaColors.SurfaceHigh)
+                                        .clickable { onCheckNow() }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                                Text(
+                                    text = "Mở GitHub Releases",
+                                    color = CinemaColors.TextPrimary,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(CinemaColors.SurfaceHigh)
+                                        .clickable { onOpenUrl(err.releasesUrl) }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+
+                        else -> {
+                            Text(
+                                text = "Bấm \"Kiểm tra\" để dò phiên bản mới nhất trên GitHub.",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ShieldToggleRow(
+        title: String,
+        subtitle: String,
+        checked: Boolean,
+        onCheckedChange: (Boolean) -> Unit
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 12.dp)
+            ) {
+                Text(
+                    text = title,
+                    color = CinemaColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = subtitle,
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 15.sp
+                )
+            }
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color.White,
+                    checkedTrackColor = CinemaColors.Emerald,
+                    uncheckedThumbColor = CinemaColors.TextSecondary,
+                    uncheckedTrackColor = CinemaColors.BgAmoled
+                )
+            )
+        }
+    }
+
+    @Composable
+    private fun StatTile(
+        title: String,
+        value: String,
+        accent: Color,
+        modifier: Modifier = Modifier
+    ) {
+        Column(
+            modifier = modifier
+                .clip(RoundedCornerShape(12.dp))
+                .background(CinemaColors.BgAmoled)
+                .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                .padding(vertical = 8.dp, horizontal = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = value,
+                color = accent,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.ExtraBold
+            )
+            Text(
+                text = title,
+                color = CinemaColors.TextMuted,
+                fontSize = 10.sp,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
+    }
+
+    @Composable
+    private fun TurboControlButton(
+        label: String,
+        accent: Color = CinemaColors.TextPrimary,
+        onClick: () -> Unit
+    ) {
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(CinemaColors.BgAmoled)
+                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                .clickable { onClick() }
+                .padding(horizontal = 11.dp, vertical = 7.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = label,
+                color = accent,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+
+    @Composable
+    private fun HudChip(
+        label: String,
+        color: Color = CinemaColors.TextPrimary,
+        onClick: () -> Unit
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color(0xFF1A2030))
+                .clickable { onClick() }
+                .padding(horizontal = 9.dp, vertical = 5.dp)
+        )
+    }
+
+    @Composable
+    private fun NavActionItem(
+        symbol: String,
+        label: String,
+        enabled: Boolean,
+        highlighted: Boolean = false,
+        onClick: () -> Unit
+    ) {
+        val tint = when {
+            !enabled -> CinemaColors.TextMuted.copy(alpha = 0.4f)
+            highlighted -> CinemaColors.Cyan
+            else -> CinemaColors.TextPrimary
+        }
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(enabled = enabled) { onClick() }
+                .padding(horizontal = 10.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = symbol,
+                color = tint,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
+            Text(
+                text = label,
+                color = tint,
+                fontSize = 9.sp
+            )
+        }
+    }
+
+    private fun formatSpeed(speed: Float): String {
+        return if (speed % 1.0f == 0f) {
+            speed.toInt().toString()
+        } else {
+            speed.toString().trimEnd('0').trimEnd('.')
+        }
+    }
+
+    private fun formatZoom(scale: Float): String {
+        return String.format("%.1f", scale.coerceIn(1.0f, 8.0f))
+    }
+
+    private fun formatDuration(totalSec: Int): String {
+        val sec = totalSec.coerceAtLeast(0)
+        val hours = sec / 3600
+        val minutes = (sec % 3600) / 60
+        val seconds = sec % 60
+        return if (hours > 0) {
+            String.format("%d:%02d:%02d", hours, minutes, seconds)
+        } else {
+            String.format("%02d:%02d", minutes, seconds)
+        }
+    }
+
+    private class ZoomableFullscreenFrameLayout(
+        context: Context,
+        private val onZoomChanged: (Float) -> Unit
+    ) : FrameLayout(context) {
+
+        private var targetView: View? = null
+        private var currentScale = 1.0f
+        private var tx = 0f
+        private var ty = 0f
+        private var lastX = 0f
+        private var lastY = 0f
+        private var lastFocusX = 0f
+        private var lastFocusY = 0f
+        private var reticleX = 0f
+        private var reticleY = 0f
+        private var showReticle = false
+        private var isIntercepting = false
+        private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+        private val reticleHideRunnable = Runnable {
+            showReticle = false
+            invalidate()
+        }
+
+        private val reticleRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.parseColor("#00E5FF")
+            style = Paint.Style.STROKE
+            strokeWidth = 4f
+        }
+
+        private val reticleGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.parseColor("#3300E5FF")
+            style = Paint.Style.FILL
+        }
+
+        private val reticleBadgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.parseColor("#E606070B")
+            style = Paint.Style.FILL
+        }
+
+        private val reticleTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AndroidColor.parseColor("#00E5FF")
+            textSize = 32f
+            isFakeBoldText = true
+            textAlign = Paint.Align.CENTER
+        }
+
+        private val reticleBadgeRect = RectF()
+
+        private val scaleDetector = ScaleGestureDetector(
+            context,
+            object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
+                override fun onScaleBegin(detector: ScaleGestureDetector): Boolean {
+                    lastFocusX = detector.focusX
+                    lastFocusY = detector.focusY
+                    reticleX = detector.focusX
+                    reticleY = detector.focusY
+                    removeCallbacks(reticleHideRunnable)
+                    showReticle = true
+                    invalidate()
+                    return true
+                }
+
+                override fun onScale(detector: ScaleGestureDetector): Boolean {
+                    val prevScale = currentScale
+                    val nextScale = (prevScale * detector.scaleFactor).coerceIn(1.0f, 8.0f)
+                    val ratio = if (prevScale > 0f) nextScale / prevScale else 1.0f
+                    val cx = width / 2f
+                    val cy = height / 2f
+                    val fx = detector.focusX - cx
+                    val fy = detector.focusY - cy
+                    val prevFx = lastFocusX - cx
+                    val prevFy = lastFocusY - cy
+
+                    tx = fx - ratio * (prevFx - tx)
+                    ty = fy - ratio * (prevFy - ty)
+                    currentScale = nextScale
+
+                    lastFocusX = detector.focusX
+                    lastFocusY = detector.focusY
+                    reticleX = detector.focusX
+                    reticleY = detector.focusY
+                    showReticle = true
+                    applyTransform()
+                    invalidate()
+                    return true
+                }
+
+                override fun onScaleEnd(detector: ScaleGestureDetector) {
+                    postDelayed(reticleHideRunnable, 850)
+                }
+            }
+        )
+
+        private val gestureDetector = GestureDetector(
+            context,
+            object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDoubleTap(e: MotionEvent): Boolean {
+                    if (currentScale > 1.05f) {
+                        currentScale = 1.0f
+                        tx = 0f
+                        ty = 0f
+                    } else {
+                        val cx = width / 2f
+                        val cy = height / 2f
+                        currentScale = 2.5f
+                        tx = -1.5f * (e.x - cx)
+                        ty = -1.5f * (e.y - cy)
+                    }
+                    reticleX = e.x
+                    reticleY = e.y
+                    removeCallbacks(reticleHideRunnable)
+                    showReticle = true
+                    postDelayed(reticleHideRunnable, 850)
+                    applyTransform()
+                    invalidate()
+                    return true
+                }
+            }
+        )
+
+        fun setTarget(view: View) {
+            targetView = view
+            removeAllViews()
+            addView(
+                view,
+                LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT
+                )
+            )
+            currentScale = 1.0f
+            tx = 0f
+            ty = 0f
+            showReticle = false
+            applyTransform()
+        }
+
+        fun setZoom(scale: Float) {
+            currentScale = scale.coerceIn(1.0f, 8.0f)
+            if (currentScale <= 1.02f) {
+                currentScale = 1.0f
+                tx = 0f
+                ty = 0f
+            }
+            applyTransform()
+            invalidate()
+        }
+
+        private fun applyTransform() {
+            val view = targetView ?: return
+            if (currentScale <= 1.02f) {
+                currentScale = 1.0f
+                tx = 0f
+                ty = 0f
+            } else {
+                val maxTx = (width * (currentScale - 1f)) / 2f
+                val maxTy = (height * (currentScale - 1f)) / 2f
+                tx = tx.coerceIn(-maxTx, maxTx)
+                ty = ty.coerceIn(-maxTy, maxTy)
+            }
+            view.pivotX = width / 2f
+            view.pivotY = height / 2f
+            view.scaleX = currentScale
+            view.scaleY = currentScale
+            view.translationX = tx
+            view.translationY = ty
+            onZoomChanged(currentScale)
+        }
+
+        override fun dispatchDraw(canvas: Canvas) {
+            super.dispatchDraw(canvas)
+            if (showReticle) {
+                val r = 54f
+                canvas.drawCircle(reticleX, reticleY, r, reticleGlowPaint)
+                canvas.drawCircle(reticleX, reticleY, r, reticleRingPaint)
+                canvas.drawLine(reticleX - 24f, reticleY, reticleX + 24f, reticleY, reticleRingPaint)
+                canvas.drawLine(reticleX, reticleY - 24f, reticleX, reticleY + 24f, reticleRingPaint)
+
+                val label = String.format("%.1fx", currentScale)
+                val badgeTop = (reticleY - r - 48f).coerceAtLeast(12f)
+                reticleBadgeRect.set(reticleX - 54f, badgeTop, reticleX + 54f, badgeTop + 38f)
+                canvas.drawRoundRect(reticleBadgeRect, 18f, 18f, reticleBadgePaint)
+                canvas.drawRoundRect(reticleBadgeRect, 18f, 18f, reticleRingPaint)
+                canvas.drawText(label, reticleX, badgeTop + 29f, reticleTextPaint)
+            }
+        }
+
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
+            if (!isIntercepting) {
+                scaleDetector.onTouchEvent(ev)
+                gestureDetector.onTouchEvent(ev)
+            }
+            if (ev.pointerCount >= 2) {
+                isIntercepting = true
+                return true
+            }
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = ev.x
+                    lastY = ev.y
+                    isIntercepting = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (currentScale > 1.05f &&
+                        (abs(ev.x - lastX) > touchSlop || abs(ev.y - lastY) > touchSlop)
+                    ) {
+                        isIntercepting = true
+                        return true
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isIntercepting = false
+                }
+            }
+            return false
+        }
+
+        override fun onTouchEvent(ev: MotionEvent): Boolean {
+            scaleDetector.onTouchEvent(ev)
+            if (ev.pointerCount == 1) {
+                gestureDetector.onTouchEvent(ev)
+            }
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    lastX = ev.x
+                    lastY = ev.y
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!scaleDetector.isInProgress && ev.pointerCount == 1 && currentScale > 1.05f) {
+                        tx += ev.x - lastX
+                        ty += ev.y - lastY
+                        applyTransform()
+                        lastX = ev.x
+                        lastY = ev.y
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    isIntercepting = false
+                }
+            }
+            return true
+        }
+    }
+}
