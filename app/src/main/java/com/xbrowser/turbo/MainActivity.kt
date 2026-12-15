@@ -143,19 +143,99 @@ import java.net.URLEncoder
 import kotlin.math.abs
 
 private object CinemaColors {
-    val BgAmoled = Color(0xFF05060A)
-    val Surface = Color(0xFF0E121D)
-    val SurfaceHigh = Color(0xFF161D2E)
-    val Border = Color(0xFF25304A)
-    val Crimson = Color(0xFFFF2E5E)
-    val Flame = Color(0xFFFF783B)
-    val Gold = Color(0xFFFFD166)
-    val Cyan = Color(0xFF00E5FF)
-    val Emerald = Color(0xFF00E676)
-    val Violet = Color(0xFF9B6BFF)
-    val TextPrimary = Color(0xFFF5F8FF)
-    val TextSecondary = Color(0xFF94A3C0)
-    val TextMuted = Color(0xFF5D6A88)
+    var BgAmoled by mutableStateOf(Color(0xFF05060A))
+    var Surface by mutableStateOf(Color(0xFF0E121D))
+    var SurfaceHigh by mutableStateOf(Color(0xFF161D2E))
+    var Border by mutableStateOf(Color(0xFF25304A))
+    var Crimson by mutableStateOf(Color(0xFFFF2E5E))
+    var Flame by mutableStateOf(Color(0xFFFF783B))
+    var Gold by mutableStateOf(Color(0xFFFFD166))
+    var Cyan by mutableStateOf(Color(0xFF00E5FF))
+    var Emerald by mutableStateOf(Color(0xFF00E676))
+    var Violet by mutableStateOf(Color(0xFF9B6BFF))
+    var TextPrimary by mutableStateOf(Color(0xFFF5F8FF))
+    var TextSecondary by mutableStateOf(Color(0xFF94A3C0))
+    var TextMuted by mutableStateOf(Color(0xFF5D6A88))
+
+    fun applyTheme(preset: AppThemePreset) {
+        when (preset) {
+            AppThemePreset.AMOLED_CYBER -> {
+                BgAmoled = Color(0xFF05060A)
+                Surface = Color(0xFF0E121D)
+                SurfaceHigh = Color(0xFF161D2E)
+                Border = Color(0xFF25304A)
+                Crimson = Color(0xFFFF2E5E)
+                Flame = Color(0xFFFF783B)
+                Gold = Color(0xFFFFD166)
+                Cyan = Color(0xFF00E5FF)
+                Emerald = Color(0xFF00E676)
+                Violet = Color(0xFF9B6BFF)
+                TextPrimary = Color(0xFFF5F8FF)
+                TextSecondary = Color(0xFF94A3C0)
+                TextMuted = Color(0xFF5D6A88)
+            }
+            AppThemePreset.BRAVE_LION -> {
+                BgAmoled = Color(0xFF0F0D14)
+                Surface = Color(0xFF191522)
+                SurfaceHigh = Color(0xFF251E33)
+                Border = Color(0xFF3B2F52)
+                Crimson = Color(0xFFFB542B)
+                Flame = Color(0xFFFF7A33)
+                Gold = Color(0xFFFFC857)
+                Cyan = Color(0xFF4C9AFF)
+                Emerald = Color(0xFF2EE59D)
+                Violet = Color(0xFFA77BFF)
+                TextPrimary = Color(0xFFFFF8F5)
+                TextSecondary = Color(0xFFB8AFC9)
+                TextMuted = Color(0xFF7B7191)
+            }
+            AppThemePreset.COCCOC_GREEN -> {
+                BgAmoled = Color(0xFF06110D)
+                Surface = Color(0xFF0C1C16)
+                SurfaceHigh = Color(0xFF132920)
+                Border = Color(0xFF1F4032)
+                Crimson = Color(0xFFFF4D6D)
+                Flame = Color(0xFFFF8A3D)
+                Gold = Color(0xFFF4D35E)
+                Cyan = Color(0xFF00D2A0)
+                Emerald = Color(0xFF18E070)
+                Violet = Color(0xFF56CFE1)
+                TextPrimary = Color(0xFFF0FFF8)
+                TextSecondary = Color(0xFF94C2AF)
+                TextMuted = Color(0xFF5A8774)
+            }
+            AppThemePreset.OCEAN_GLASS -> {
+                BgAmoled = Color(0xFF06101B)
+                Surface = Color(0xFF0C1C2E)
+                SurfaceHigh = Color(0xFF122842)
+                Border = Color(0xFF1E3E63)
+                Crimson = Color(0xFFFF477E)
+                Flame = Color(0xFFFF8552)
+                Gold = Color(0xFFFFD166)
+                Cyan = Color(0xFF38BDF8)
+                Emerald = Color(0xFF34D399)
+                Violet = Color(0xFF818CF8)
+                TextPrimary = Color(0xFFF0F8FF)
+                TextSecondary = Color(0xFF93B4D4)
+                TextMuted = Color(0xFF5B7B9C)
+            }
+            AppThemePreset.DAYLIGHT_PRO -> {
+                BgAmoled = Color(0xFFF3F5FA)
+                Surface = Color(0xFFFFFFFF)
+                SurfaceHigh = Color(0xFFE7ECF5)
+                Border = Color(0xFFD0D8E8)
+                Crimson = Color(0xFFE11D48)
+                Flame = Color(0xFFEA580C)
+                Gold = Color(0xFFD97706)
+                Cyan = Color(0xFF0284C7)
+                Emerald = Color(0xFF059669)
+                Violet = Color(0xFF7C3AED)
+                TextPrimary = Color(0xFF0F172A)
+                TextSecondary = Color(0xFF475569)
+                TextMuted = Color(0xFF64748B)
+            }
+        }
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -182,6 +262,13 @@ class MainActivity : ComponentActivity() {
     private var showUpdateSheet by mutableStateOf(false)
     private var showStreamSheet by mutableStateOf(false)
     private var showVaultSheet by mutableStateOf(false)
+    private var showThemeAddonsSheet by mutableStateOf(false)
+    private var appThemePreset by mutableStateOf(AppThemePreset.AMOLED_CYBER)
+    private var cocCocFloatingPinEnabled by mutableStateOf(true)
+    private var braveNightModeEnabled by mutableStateOf(false)
+    private var braveHttpsUpgradeEnabled by mutableStateOf(true)
+    private var isInstallingAddon by mutableStateOf(false)
+    private val installedAddons = mutableStateListOf<InstalledChromeAddon>()
     private var vaultUnlocked by mutableStateOf(false)
     private var bossKeyStealthMode by mutableStateOf(false)
     private var saveToPrivateVault by mutableStateOf(true)
@@ -248,6 +335,8 @@ class MainActivity : ComponentActivity() {
         )
 
         applyFlagSecure(flagSecureEnabled)
+        loadCommercialUiPrefs()
+        refreshInstalledAddons()
         autoUpdateEnabled = AppUpdater.autoCheck(this)
         updateRepoInput = AppUpdater.repo(this)
         refreshVaultItems()
@@ -392,6 +481,14 @@ class MainActivity : ComponentActivity() {
             trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("about:", ignoreCase = true)
         ) {
+            if (braveHttpsUpgradeEnabled &&
+                trimmed.startsWith("http://", ignoreCase = true) &&
+                !trimmed.contains("127.0.0.1") &&
+                !trimmed.contains("localhost") &&
+                !trimmed.contains("192.168.")
+            ) {
+                return "https://" + trimmed.substring(7)
+            }
             return trimmed
         }
         val looksLikeDomain = !trimmed.contains(' ') &&
@@ -563,6 +660,28 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+
+                @JavascriptInterface
+                fun onInstallChromeStoreAddon(storeUrl: String) {
+                    runOnUiThread {
+                        installChromeAddon(storeUrl)
+                    }
+                }
+
+                @JavascriptInterface
+                fun onQuickDownloadVideo(srcUrl: String) {
+                    runOnUiThread {
+                        val candidate = srcUrl.ifBlank { tab.directMp4Url.ifBlank { tab.highestStreamUrl } }
+                        startHyperDownload(tab, candidate, toVault = saveToPrivateVault)
+                    }
+                }
+
+                @JavascriptInterface
+                fun onEnterPipMode() {
+                    runOnUiThread {
+                        enterVideoPip()
+                    }
+                }
             }, "AndroidVideoBridge")
 
             webViewClient = object : WebViewClient() {
@@ -657,6 +776,15 @@ class MainActivity : ComponentActivity() {
                     if (tab.colorPreset != VideoColorPreset.NATURAL) {
                         view?.evaluateJavascript(AdBlockEngine.buildSetColorPresetJs(tab.colorPreset.code), null)
                     }
+                    view?.evaluateJavascript(
+                        ChromeAddonManager.buildAddonInjectionScript(
+                            context = this@MainActivity,
+                            pageUrl = tab.url,
+                            floatingVideoPinEnabled = cocCocFloatingPinEnabled,
+                            braveNightModeEnabled = braveNightModeEnabled
+                        ),
+                        null
+                    )
                     val savedSec = url?.let { sessionPlaybackPositions[it] } ?: 0
                     if (savedSec > 8) {
                         view?.postDelayed({
@@ -1106,6 +1234,73 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun loadCommercialUiPrefs() {
+        val prefs = getSharedPreferences("xb_ui_prefs", Context.MODE_PRIVATE)
+        val preset = AppThemePreset.fromCode(prefs.getString("theme_code", AppThemePreset.AMOLED_CYBER.code))
+        appThemePreset = preset
+        CinemaColors.applyTheme(preset)
+        cocCocFloatingPinEnabled = prefs.getBoolean("coccoc_pin", true)
+        braveNightModeEnabled = prefs.getBoolean("brave_night", false)
+        braveHttpsUpgradeEnabled = prefs.getBoolean("brave_https", true)
+    }
+
+    private fun saveCommercialUiPrefs() {
+        getSharedPreferences("xb_ui_prefs", Context.MODE_PRIVATE).edit()
+            .putString("theme_code", appThemePreset.code)
+            .putBoolean("coccoc_pin", cocCocFloatingPinEnabled)
+            .putBoolean("brave_night", braveNightModeEnabled)
+            .putBoolean("brave_https", braveHttpsUpgradeEnabled)
+            .apply()
+    }
+
+    private fun applyThemePreset(preset: AppThemePreset) {
+        appThemePreset = preset
+        CinemaColors.applyTheme(preset)
+        saveCommercialUiPrefs()
+        showTransientStatus("🎨 Đã áp dụng giao diện: ${preset.label}")
+    }
+
+    private fun refreshInstalledAddons() {
+        installedAddons.clear()
+        installedAddons.addAll(ChromeAddonManager.listAddons(this))
+    }
+
+    private fun reinjectAddonsIntoActiveTab() {
+        val tab = currentTab()
+        if (tab.isHomePage) return
+        tab.webView?.evaluateJavascript(
+            ChromeAddonManager.buildAddonInjectionScript(
+                context = this,
+                pageUrl = tab.url,
+                floatingVideoPinEnabled = cocCocFloatingPinEnabled,
+                braveNightModeEnabled = braveNightModeEnabled
+            ),
+            null
+        )
+    }
+
+    private fun installChromeAddon(rawInput: String) {
+        if (isInstallingAddon) {
+            showTransientStatus("⏳ Đang cài tiện ích Chrome, vui lòng chờ...")
+            return
+        }
+        isInstallingAddon = true
+        showTransientStatus("🧩 Đang tải & giải nén Add-on Chrome (.crx)...")
+        lifecycleScope.launch {
+            runCatching {
+                ChromeAddonManager.installFromInput(this@MainActivity, rawInput, desktopUserAgent)
+            }.onSuccess { addon ->
+                isInstallingAddon = false
+                refreshInstalledAddons()
+                reinjectAddonsIntoActiveTab()
+                showTransientStatus("✅ Đã cài Add-on: ${addon.name} (v${addon.version})")
+            }.onFailure { err ->
+                isInstallingAddon = false
+                showTransientStatus("⚠️ Cài Add-on thất bại: ${err.message ?: "Không xác định"}")
+            }
+        }
+    }
+
     private fun readClipboardText(): String {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return ""
         val clip = cm.primaryClip ?: return ""
@@ -1337,6 +1532,7 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 showVaultSheet -> closeVaultOverlay()
+                showThemeAddonsSheet -> showThemeAddonsSheet = false
                 showStreamSheet -> showStreamSheet = false
                 showUpdateSheet -> showUpdateSheet = false
                 showShieldSheet -> showShieldSheet = false
@@ -1749,6 +1945,29 @@ class MainActivity : ComponentActivity() {
                 VaultMediaPlayerOverlay(
                     item = previewItem,
                     onClose = { activeVaultPreview = null }
+                )
+            }
+
+            // Theme Picker & Chrome Add-ons + Brave/CocCoc Features Sheet
+            AnimatedVisibility(
+                visible = showThemeAddonsSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                ThemeAndAddonsOverlay(
+                    onDismiss = { showThemeAddonsSheet = false },
+                    onOpenChromeStore = {
+                        showThemeAddonsSheet = false
+                        loadInputInTab(activeTab, "https://chromewebstore.google.com")
+                    },
+                    onToggleReaderMode = {
+                        showThemeAddonsSheet = false
+                        if (!activeTab.isHomePage) {
+                            runVideoJs(activeTab, AdBlockEngine.buildReaderModeJs())
+                        } else {
+                            showTransientStatus("Hãy mở một trang web/bài viết trước khi bật Đọc sạch")
+                        }
+                    }
                 )
             }
         }
@@ -2320,14 +2539,14 @@ class MainActivity : ComponentActivity() {
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Flagship Luxury Hero Header
+            // Commercial Hero Header + Brave Shields Analytics
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
                     .background(
                         Brush.linearGradient(
-                            listOf(Color(0xFF1A2238), Color(0xFF0B0E18), Color(0xFF151226))
+                            listOf(CinemaColors.SurfaceHigh, CinemaColors.Surface)
                         )
                     )
                     .border(
@@ -2345,14 +2564,14 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Column {
                             Text(
-                                text = "XBROWSER TURBO v2.0",
+                                text = "XBROWSER",
                                 color = CinemaColors.TextPrimary,
-                                fontSize = 19.sp,
+                                fontSize = 20.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.sp
+                                letterSpacing = 1.4.sp
                             )
                             Text(
-                                text = "Flagship Cinema • Ẩn danh • Tải 128 Luồng",
+                                text = "${userAgentProfile.shortBadge} • ${dnsBoostProvider.label}",
                                 color = CinemaColors.TextSecondary,
                                 fontSize = 11.sp
                             )
@@ -2360,46 +2579,133 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(CinemaColors.Emerald.copy(alpha = 0.16f))
-                                .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .background(CinemaColors.Cyan.copy(alpha = 0.14f))
+                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable { showThemeAddonsSheet = true }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
                             Text(
-                                text = "FLAGSHIP 2.0",
-                                color = CinemaColors.Gold,
+                                text = appThemePreset.shortBadge,
+                                color = CinemaColors.Cyan,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
                     }
 
+                    // Brave Shields Real-Time Savings Metrics
+                    val savedDataMb = String.format("%.1f MB", blockedAdsCount * 0.16f)
+                    val savedSec = blockedAdsCount * 2
+                    val savedTimeStr = if (savedSec >= 60) "${savedSec / 60}p" else "${savedSec}s"
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
                         StatTile(
-                            title = "QC Chặn",
+                            title = "QC & Tracker",
                             value = blockedAdsCount.toString(),
                             accent = CinemaColors.Crimson,
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
-                            title = "Tab Khóa",
-                            value = blockedPopupsCount.toString(),
-                            accent = CinemaColors.Cyan,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatTile(
-                            title = "Kho Ẩn",
-                            value = vaultItems.size.toString(),
+                            title = "Tiết Kiệm",
+                            value = savedDataMb,
                             accent = CinemaColors.Emerald,
                             modifier = Modifier.weight(1f)
                         )
                         StatTile(
-                            title = "Tải Tối Đa",
-                            value = "${downloadThreadProfile.threads}L",
+                            title = "Tgian Lưu",
+                            value = savedTimeStr,
+                            accent = CinemaColors.Cyan,
+                            modifier = Modifier.weight(1f)
+                        )
+                        StatTile(
+                            title = "Tab Khóa",
+                            value = blockedPopupsCount.toString(),
                             accent = CinemaColors.Flame,
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    // Commercial Quick Toolbar (Themes, Chrome Add-ons, CocCoc Video Pin, Brave Night/Reader, Vault)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        val enabledAddonCount = installedAddons.count { it.enabled }
+                        Text(
+                            text = "🎨 Giao Diện",
+                            color = CinemaColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable { showThemeAddonsSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                        Text(
+                            text = "🧩 Add-ons ($enabledAddonCount)",
+                            color = CinemaColors.Violet,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(1.dp, CinemaColors.Violet.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable { showThemeAddonsSheet = true }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                        Text(
+                            text = if (cocCocFloatingPinEnabled) "📌 Ghim Video: BẬT" else "📌 Ghim Video: TẮT",
+                            color = if (cocCocFloatingPinEnabled) CinemaColors.Emerald else CinemaColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(
+                                    1.dp,
+                                    if (cocCocFloatingPinEnabled) CinemaColors.Emerald.copy(alpha = 0.45f) else CinemaColors.Border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    cocCocFloatingPinEnabled = !cocCocFloatingPinEnabled
+                                    saveCommercialUiPrefs()
+                                    reinjectAddonsIntoActiveTab()
+                                    showTransientStatus(
+                                        if (cocCocFloatingPinEnabled) "📌 Đã bật Ghim Video nổi kiểu Cốc Cốc"
+                                        else "Đã tắt Ghim Video nổi"
+                                    )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        )
+                        Text(
+                            text = if (braveNightModeEnabled) "🌙 Web Tối: BẬT" else "🌙 Web Tối",
+                            color = if (braveNightModeEnabled) CinemaColors.Gold else CinemaColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(
+                                    1.dp,
+                                    if (braveNightModeEnabled) CinemaColors.Gold.copy(alpha = 0.45f) else CinemaColors.Border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    braveNightModeEnabled = !braveNightModeEnabled
+                                    saveCommercialUiPrefs()
+                                    reinjectAddonsIntoActiveTab()
+                                    showTransientStatus(
+                                        if (braveNightModeEnabled) "🌙 Đã bật nền tối Website (Brave Night Mode)"
+                                        else "Đã tắt nền tối Website"
+                                    )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
                         )
                     }
 
@@ -2414,7 +2720,7 @@ class MainActivity : ComponentActivity() {
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(
                                     if (hasUpdate) CinemaColors.Cyan.copy(alpha = 0.16f)
-                                    else CinemaColors.SurfaceHigh
+                                    else CinemaColors.BgAmoled
                                 )
                                 .border(
                                     1.dp,
@@ -2429,9 +2735,9 @@ class MainActivity : ComponentActivity() {
                             Text(
                                 text = if (hasUpdate) {
                                     val ver = (updateResult as AppUpdater.CheckResult.UpdateAvailable).info.version
-                                    "✨ Bản mới v$ver"
+                                    "✨ Có bản cập nhật v$ver"
                                 } else {
-                                    "🔄 v${AppUpdater.currentVersion(this@MainActivity)} (${userAgentProfile.shortBadge})"
+                                    "🔄 Kiểm tra cập nhật"
                                 },
                                 color = if (hasUpdate) CinemaColors.Cyan else CinemaColors.TextSecondary,
                                 fontSize = 11.sp,
@@ -2879,32 +3185,6 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
-
-            // Features Summary Card
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(CinemaColors.Surface)
-                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Text(
-                    text = "TRỢ LỰC XEM VIDEO KHÔNG QUẢNG CÁO",
-                    color = CinemaColors.Cyan,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "• Ultra AdBlock v3.0: 150+ mạng QC, VAST XML rỗng, chặn cam-widget chéo miền & khóa click ngầm.\n" +
-                        "• Bóc link HD/4K đa trang (XVideos, Pornhub, XNXX, SpankBang...) + tải kín vào 📁 Kho Ẩn.\n" +
-                        "• Cử chỉ toàn diện: Zoom tiêu điểm 8x, vuốt ngang tua giây, vuốt trái/phải Sáng/Âm lượng, giữ 2x, lặp A–B, tràn viền, lật gương & nút Ngụy trang 🕵️.",
-                    color = CinemaColors.TextSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 18.sp
-                )
-            }
         }
     }
 
@@ -3156,6 +3436,45 @@ class MainActivity : ComponentActivity() {
                         Text(
                             text = "Đổi ›",
                             color = CinemaColors.Cyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Violet.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            showShieldSheet = false
+                            showThemeAddonsSheet = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🎨 Giao Diện & 🧩 Add-on Chrome",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "${appThemePreset.label} • ${installedAddons.count { it.enabled }}/${installedAddons.size} tiện ích bật",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Text(
+                            text = "Mở ›",
+                            color = CinemaColors.Violet,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -3565,14 +3884,6 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                             }
-                            Text(
-                                text = info.notes,
-                                color = CinemaColors.TextSecondary,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                maxLines = 6,
-                                overflow = TextOverflow.Ellipsis
-                            )
 
                             if (isDownloadingUpdate) {
                                 val pct = if (downloadBytesTotal > 0L) {
@@ -4848,6 +5159,334 @@ class MainActivity : ComponentActivity() {
                             .clickable { onClose() }
                             .padding(horizontal = 9.dp, vertical = 5.dp)
                     )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun ThemeAndAddonsOverlay(
+        onDismiss: () -> Unit,
+        onOpenChromeStore: () -> Unit,
+        onToggleReaderMode: () -> Unit
+    ) {
+        var addonInput by androidx.compose.runtime.remember { mutableStateOf("") }
+        val focusManager = LocalFocusManager.current
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(top = 48.dp)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🎨 Giao Diện & 🧩 Add-on Chrome",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                // Theme Presets
+                Text(
+                    text = "TÙY CHỌN GIAO DIỆN",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppThemePreset.entries.forEach { preset ->
+                        val selected = appThemePreset == preset
+                        val swatchColor = when (preset) {
+                            AppThemePreset.AMOLED_CYBER -> Color(0xFF00E5FF)
+                            AppThemePreset.BRAVE_LION -> Color(0xFFFB542B)
+                            AppThemePreset.COCCOC_GREEN -> Color(0xFF18E070)
+                            AppThemePreset.OCEAN_GLASS -> Color(0xFF38BDF8)
+                            AppThemePreset.DAYLIGHT_PRO -> Color(0xFFE11D48)
+                        }
+                        Row(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    if (selected) swatchColor.copy(alpha = 0.16f)
+                                    else CinemaColors.BgAmoled
+                                )
+                                .border(
+                                    1.dp,
+                                    if (selected) swatchColor else CinemaColors.Border,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable { applyThemePreset(preset) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(10.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor)
+                            )
+                            Text(
+                                text = preset.label,
+                                color = if (selected) CinemaColors.TextPrimary else CinemaColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                // Brave & Cốc Cốc Features
+                Text(
+                    text = "TÍNH NĂNG BRAVE & CỐC CỐC",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+
+                ShieldToggleRow(
+                    title = "📌 Thanh Ghim Video Nổi (Kiểu Cốc Cốc)",
+                    subtitle = "Hiển thị thanh Tải / PiP / 2x ngay góc video đang phát",
+                    checked = cocCocFloatingPinEnabled
+                ) { enabled ->
+                    cocCocFloatingPinEnabled = enabled
+                    saveCommercialUiPrefs()
+                    reinjectAddonsIntoActiveTab()
+                }
+
+                ShieldToggleRow(
+                    title = "🦁 Nền Tối Website (Brave Night Mode)",
+                    subtitle = "Chuyển giao diện web sáng sang nền tối dịu mắt, giữ nguyên màu video",
+                    checked = braveNightModeEnabled
+                ) { enabled ->
+                    braveNightModeEnabled = enabled
+                    saveCommercialUiPrefs()
+                    reinjectAddonsIntoActiveTab()
+                }
+
+                ShieldToggleRow(
+                    title = "🔒 Tự Nâng Cấp HTTPS (Brave HTTPS)",
+                    subtitle = "Tự động chuyển kết nối HTTP không an toàn sang HTTPS",
+                    checked = braveHttpsUpgradeEnabled
+                ) { enabled ->
+                    braveHttpsUpgradeEnabled = enabled
+                    saveCommercialUiPrefs()
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CinemaColors.BgAmoled)
+                        .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .clickable { onToggleReaderMode() }
+                        .padding(vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "📖 Bật / Tắt Chế Độ Đọc Sạch Trang Hiện Tại (Brave Reader)",
+                        color = CinemaColors.Cyan,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                // Chrome Extensions Installer (.crx / Web Store / UserScript)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🧩 CÀI ADD-ON GOOGLE CHROME (.CRX)",
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "🌐 Mở Chrome Web Store ›",
+                        color = CinemaColors.Emerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { onOpenChromeStore() }
+                            .padding(4.dp)
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(11.dp))
+                            .padding(horizontal = 10.dp),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (addonInput.isEmpty()) {
+                            Text(
+                                text = "Dán link Chrome Web Store, ID (32 ký tự) hoặc .crx/.user.js",
+                                color = CinemaColors.TextMuted,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = addonInput,
+                            onValueChange = { addonInput = it },
+                            singleLine = true,
+                            textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
+                            cursorBrush = SolidColor(CinemaColors.Cyan),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .height(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.Emerald.copy(alpha = 0.18f))
+                            .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
+                            .clickable(enabled = !isInstallingAddon) {
+                                focusManager.clearFocus()
+                                val raw = addonInput.ifBlank { readClipboardText() }
+                                installChromeAddon(raw)
+                                addonInput = ""
+                            }
+                            .padding(horizontal = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (isInstallingAddon) "Đang cài..." else "Cài đặt",
+                            color = CinemaColors.Emerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    installedAddons.forEach { addon ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(13.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(13.dp))
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = addon.name,
+                                        color = CinemaColors.TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    Text(
+                                        text = if (addon.isBuiltIn) "SẴN" else "CRX",
+                                        color = if (addon.isBuiltIn) CinemaColors.Cyan else CinemaColors.Gold,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(CinemaColors.SurfaceHigh)
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Text(
+                                    text = addon.description,
+                                    color = CinemaColors.TextSecondary,
+                                    fontSize = 10.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (!addon.isBuiltIn) {
+                                Text(
+                                    text = "✕",
+                                    color = CinemaColors.Crimson,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(CinemaColors.Crimson.copy(alpha = 0.16f))
+                                        .clickable {
+                                            ChromeAddonManager.removeAddon(this@MainActivity, addon.id)
+                                            refreshInstalledAddons()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
+                            }
+                            Switch(
+                                checked = addon.enabled,
+                                onCheckedChange = { checked ->
+                                    ChromeAddonManager.toggleAddon(this@MainActivity, addon.id, checked)
+                                    refreshInstalledAddons()
+                                    reinjectAddonsIntoActiveTab()
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = CinemaColors.Emerald,
+                                    uncheckedThumbColor = CinemaColors.TextSecondary,
+                                    uncheckedTrackColor = CinemaColors.SurfaceHigh
+                                )
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -2128,4 +2128,54 @@ object AdBlockEngine {
             return false;
         })();
     """.trimIndent()
+
+    fun buildReaderModeJs(): String = """
+        (function() {
+            var existing = document.getElementById('__xb_reader_overlay');
+            if (existing) {
+                existing.remove();
+                return false;
+            }
+            var mainEl = document.querySelector('article, main, [role="main"], .post-content, .article-body') || document.body;
+            var title = (document.querySelector('h1') && document.querySelector('h1').innerText) || document.title || 'Chế độ Đọc Sạch';
+            var blocks = Array.from(mainEl.querySelectorAll('h1, h2, h3, p, blockquote, li'))
+                .map(function(el) { return (el.innerText || '').trim(); })
+                .filter(function(txt) { return txt.length > 25; });
+            if (blocks.length === 0) {
+                blocks = [(document.body.innerText || '').slice(0, 8000)];
+            }
+
+            var wrap = document.createElement('div');
+            wrap.id = '__xb_reader_overlay';
+            wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#10131C;color:#F3F6FC;overflow-y:auto;padding:20px 18px 80px;font-family:Georgia,serif;line-height:1.75;font-size:17px;';
+
+            var topBar = document.createElement('div');
+            topBar.style.cssText = 'display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;padding-bottom:10px;border-bottom:1px solid #25304A;font-family:sans-serif;';
+            var badge = document.createElement('span');
+            badge.textContent = '📖 CHẾ ĐỘ ĐỌC SẠCH';
+            badge.style.cssText = 'color:#00E5FF;font-size:12px;font-weight:800;';
+            var closeBtn = document.createElement('button');
+            closeBtn.textContent = '✕ Thoát';
+            closeBtn.style.cssText = 'background:#FF2E5E;color:#fff;border:none;border-radius:10px;padding:6px 12px;font-size:12px;font-weight:700;';
+            closeBtn.onclick = function() { wrap.remove(); };
+            topBar.appendChild(badge);
+            topBar.appendChild(closeBtn);
+            wrap.appendChild(topBar);
+
+            var h = document.createElement('h1');
+            h.textContent = title;
+            h.style.cssText = 'font-size:22px;line-height:1.35;margin-bottom:16px;color:#FFFFFF;';
+            wrap.appendChild(h);
+
+            blocks.slice(0, 120).forEach(function(text) {
+                var p = document.createElement('p');
+                p.textContent = text;
+                p.style.cssText = 'margin-bottom:14px;color:#DCE4F5;';
+                wrap.appendChild(p);
+            });
+
+            document.body.appendChild(wrap);
+            return true;
+        })();
+    """.trimIndent()
 }

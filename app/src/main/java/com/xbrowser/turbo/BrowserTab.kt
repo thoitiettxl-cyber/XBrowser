@@ -96,6 +96,24 @@ enum class DownloadThreadProfile(
     }
 }
 
+enum class AppThemePreset(
+    val code: String,
+    val label: String,
+    val shortBadge: String
+) {
+    AMOLED_CYBER("amoled", "Đen AMOLED", "🌑 AMOLED"),
+    BRAVE_LION("brave", "Brave Orange", "🦁 Brave"),
+    COCCOC_GREEN("coccoc", "Cốc Cốc Emerald", "🟢 Cốc Cốc"),
+    OCEAN_GLASS("ocean", "Đại Dương Kính", "🌊 Ocean"),
+    DAYLIGHT_PRO("light", "Sáng Thương Mại", "☀️ Sáng");
+
+    companion object {
+        fun fromCode(code: String?): AppThemePreset {
+            return entries.firstOrNull { it.code == code } ?: AMOLED_CYBER
+        }
+    }
+}
+
 enum class SleepTimerOption(
     val minutes: Int,
     val label: String
