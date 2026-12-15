@@ -2,6 +2,9 @@ package com.xbrowser.turbo
 
 import android.annotation.SuppressLint
 import android.app.PictureInPictureParams
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
@@ -10,11 +13,15 @@ import android.graphics.Canvas
 import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RectF
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.Message
+import android.provider.MediaStore
+import android.util.Base64
 import android.util.Rational
 import android.view.GestureDetector
 import android.view.MotionEvent
@@ -149,6 +156,8 @@ class MainActivity : ComponentActivity() {
     private var showShieldSheet by mutableStateOf(false)
     private var showTabSheet by mutableStateOf(false)
     private var showUpdateSheet by mutableStateOf(false)
+    private var showStreamSheet by mutableStateOf(false)
+    private var backgroundPlayGlobal by mutableStateOf(true)
     private var isCheckingUpdate by mutableStateOf(false)
     private var updateResult by mutableStateOf<AppUpdater.CheckResult?>(null)
     private var isDownloadingUpdate by mutableStateOf(false)
@@ -166,7 +175,10 @@ class MainActivity : ComponentActivity() {
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var showFullscreenHud by mutableStateOf(false)
     private var fullscreenZoomScale by mutableFloatStateOf(1.0f)
+    private var fullscreenGestureHud by mutableStateOf<String?>(null)
+    private var fullscreenHolding2x by mutableStateOf(false)
     private var fullscreenContainerRef: ZoomableFullscreenFrameLayout? = null
+    private var currentScreenBrightness by mutableFloatStateOf(-1f)
 
     private var webViewHostContainer: FrameLayout? = null
 
@@ -178,6 +190,7 @@ class MainActivity : ComponentActivity() {
         "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
     private val speedSteps = listOf(1.0f, 1.25f, 1.5f, 2.0f, 3.0f)
+    private val audioBoostSteps = listOf(100, 150, 200, 300)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -222,6 +235,18 @@ class MainActivity : ComponentActivity() {
     ) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         isInPipMode = isInPictureInPictureMode
+    }
+
+    override fun onPause() {
+        super.onPause()
+        if (!backgroundPlayGlobal && !isInPipMode) {
+            tabs.forEach { it.webView?.onPause() }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        tabs.forEach { it.webView?.onResume() }
     }
 
     override fun onDestroy() {
@@ -400,6 +425,27 @@ class MainActivity : ComponentActivity() {
                         tab.videoZoomScale = scale.coerceIn(1.0f, 8.0f)
                     }
                 }
+
+                @JavascriptInterface
+                fun onAdjustBrightness(deltaFraction: Float) {
+                    runOnUiThread {
+                        adjustScreenBrightness(deltaFraction)
+                    }
+                }
+
+                @JavascriptInterface
+                fun onAdjustVolume(deltaFraction: Float) {
+                    runOnUiThread {
+                        adjustMediaVolume(deltaFraction)
+                    }
+                }
+
+                @JavascriptInterface
+                fun onSaveSnapshot(dataUrl: String) {
+                    runOnUiThread {
+                        saveBase64Snapshot(dataUrl)
+                    }
+                }
             }, "AndroidVideoBridge")
 
             webViewClient = object : WebViewClient() {
@@ -417,6 +463,11 @@ class MainActivity : ComponentActivity() {
                             view?.post { blockedAdsCount++ }
                             return AdBlockEngine.createEmptyResponse()
                         }
+                    }
+                    val streamType = AdBlockEngine.detectVideoStreamType(reqUrl)
+                    if (streamType != null) {
+                        val ref = request.requestHeaders?.get("Referer") ?: tab.url
+                        view?.post { tab.addDetectedStream(reqUrl, streamType, ref) }
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
@@ -451,7 +502,7 @@ class MainActivity : ComponentActivity() {
                     tab.canGoBack = view?.canGoBack() ?: false
                     tab.canGoForward = view?.canGoForward() ?: false
                     view?.evaluateJavascript(
-                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level),
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
                         null
                     )
                 }
@@ -466,7 +517,7 @@ class MainActivity : ComponentActivity() {
                         if (it != "about:blank") tab.url = it
                     }
                     view?.evaluateJavascript(
-                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level),
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
                         null
                     )
                 }
@@ -477,7 +528,7 @@ class MainActivity : ComponentActivity() {
                     tab.progress = newProgress
                     if (newProgress >= 85) {
                         view?.evaluateJavascript(
-                            AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level),
+                            AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
                             null
                         )
                     }
@@ -717,6 +768,112 @@ class MainActivity : ComponentActivity() {
         container.setZoom(next)
     }
 
+    private fun cycleAudioBoost(tab: BrowserTab) {
+        val idx = audioBoostSteps.indexOf(tab.audioBoostPercent)
+        val nextBoost = audioBoostSteps[(idx + 1) % audioBoostSteps.size]
+        tab.audioBoostPercent = nextBoost
+        runVideoJs(tab, AdBlockEngine.buildSetAudioBoostJs(nextBoost))
+        showTransientStatus("🔊 Khuếch đại âm thanh: $nextBoost%")
+    }
+
+    private fun adjustScreenBrightness(deltaFraction: Float) {
+        val lp = window.attributes
+        val base = if (currentScreenBrightness >= 0f) {
+            currentScreenBrightness
+        } else if (lp.screenBrightness >= 0f) {
+            lp.screenBrightness
+        } else {
+            0.5f
+        }
+        val next = (base + deltaFraction).coerceIn(0.05f, 1.0f)
+        currentScreenBrightness = next
+        lp.screenBrightness = next
+        window.attributes = lp
+        val msg = "☀️ Độ sáng: ${(next * 100).toInt()}%"
+        if (customFullscreenView != null) {
+            fullscreenGestureHud = msg
+        } else {
+            showTransientStatus(msg)
+        }
+    }
+
+    private fun adjustMediaVolume(deltaFraction: Float) {
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val maxVol = am.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val curVol = am.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val step = (deltaFraction * maxVol * 1.4f).toInt().let {
+            if (it == 0 && kotlin.math.abs(deltaFraction) > 0.03f) {
+                if (deltaFraction > 0) 1 else -1
+            } else it
+        }
+        val nextVol = (curVol + step).coerceIn(0, maxVol)
+        am.setStreamVolume(AudioManager.STREAM_MUSIC, nextVol, 0)
+        val pct = ((nextVol.toFloat() / maxVol.toFloat()) * 100f).toInt()
+        val msg = "🔊 Âm lượng: $pct%"
+        if (customFullscreenView != null) {
+            fullscreenGestureHud = msg
+        } else {
+            showTransientStatus(msg)
+        }
+    }
+
+    private fun saveBase64Snapshot(dataUrl: String) {
+        if (dataUrl == "ERROR:NO_VIDEO") {
+            showTransientStatus("Không tìm thấy video đang phát để chụp!")
+            return
+        }
+        if (dataUrl == "ERROR:CORS" || !dataUrl.contains(",")) {
+            showTransientStatus("Trang web khóa xuất ảnh trực tiếp (CORS) — hãy thử phát qua Cinema!")
+            return
+        }
+        runCatching {
+            val base64 = dataUrl.substringAfter(",")
+            val bytes = Base64.decode(base64, Base64.DEFAULT)
+            val fileName = "XBrowser_Snap_${System.currentTimeMillis()}.png"
+            val values = ContentValues().apply {
+                put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
+                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/XBrowserTurbo")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+            }
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Không tạo được tệp ảnh")
+            resolver.openOutputStream(uri)?.use { out ->
+                out.write(bytes)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                values.clear()
+                values.put(MediaStore.Images.Media.IS_PENDING, 0)
+                resolver.update(uri, values, null, null)
+            }
+            showTransientStatus("📸 Đã lưu ảnh khung hình vào Pictures/XBrowserTurbo!")
+        }.onFailure { err ->
+            showTransientStatus("Lỗi lưu ảnh: ${err.message ?: "Không xác định"}")
+        }
+    }
+
+    private fun copyTextToClipboard(text: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
+        cm.setPrimaryClip(ClipData.newPlainText("XBrowser Stream", text))
+        showTransientStatus("📋 Đã sao chép liên kết video!")
+    }
+
+    private fun extractAndPopoutIframe(tab: BrowserTab) {
+        tab.webView?.evaluateJavascript(AdBlockEngine.buildExtractIframeUrlJs()) { raw ->
+            val clean = raw?.trim()?.trim('"').orEmpty()
+            if (clean.startsWith("http", ignoreCase = true)) {
+                showStreamSheet = false
+                loadInputInTab(tab, clean)
+                showTransientStatus("🪟 Đã bung Iframe Video ra toàn trang!")
+            } else {
+                showTransientStatus("Không tìm thấy khung Iframe nhúng trên trang này")
+            }
+        }
+    }
+
     private fun toggleDesktopMode() {
         desktopMode = !desktopMode
         tabs.forEach { tab ->
@@ -773,9 +930,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        LaunchedEffect(fullscreenGestureHud) {
+            if (fullscreenGestureHud != null) {
+                kotlinx.coroutines.delay(1300)
+                fullscreenGestureHud = null
+            }
+        }
+
         BackHandler {
             when {
                 customFullscreenView != null -> exitFullscreen()
+                showStreamSheet -> showStreamSheet = false
                 showUpdateSheet -> showUpdateSheet = false
                 showShieldSheet -> showShieldSheet = false
                 showTabSheet -> showTabSheet = false
@@ -802,9 +967,17 @@ class MainActivity : ComponentActivity() {
             ) {
                 AndroidView(
                     factory = { ctx ->
-                        ZoomableFullscreenFrameLayout(ctx) { newScale ->
-                            fullscreenZoomScale = newScale
-                        }.apply {
+                        ZoomableFullscreenFrameLayout(
+                            context = ctx,
+                            onZoomChanged = { newScale -> fullscreenZoomScale = newScale },
+                            onBrightnessSwipe = { delta -> adjustScreenBrightness(delta) },
+                            onVolumeSwipe = { delta -> adjustMediaVolume(delta) },
+                            onHoldSpeed2x = { active ->
+                                fullscreenHolding2x = active
+                                val targetRate = if (active) 2.0f else activeTab.playbackSpeed
+                                runVideoJs(activeTab, AdBlockEngine.buildSetSpeedJs(targetRate))
+                            }
+                        ).apply {
                             fullscreenContainerRef = this
                             (fsView.parent as? ViewGroup)?.removeView(fsView)
                             setTarget(fsView)
@@ -812,6 +985,31 @@ class MainActivity : ComponentActivity() {
                     },
                     modifier = Modifier.fillMaxSize()
                 )
+
+                // Gesture / Hold-2x HUD pill at top-center
+                val hudText = when {
+                    fullscreenHolding2x -> "⏩ Đang giữ 2.0x"
+                    fullscreenGestureHud != null -> fullscreenGestureHud
+                    else -> null
+                }
+                if (hudText != null) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 18.dp)
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(Color(0xDD0C0F18))
+                            .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 7.dp)
+                    ) {
+                        Text(
+                            text = hudText,
+                            color = if (fullscreenHolding2x) CinemaColors.Crimson else CinemaColors.Cyan,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
 
                 // Zoom indicator pill in top-left when pinched > 1.05x
                 if (fullscreenZoomScale > 1.05f) {
@@ -868,6 +1066,12 @@ class MainActivity : ComponentActivity() {
                                     color = CinemaColors.Emerald
                                 ) {
                                     toggleFullscreenZoom()
+                                }
+                                HudChip("🔊 ${activeTab.audioBoostPercent}%", CinemaColors.Flame) {
+                                    cycleAudioBoost(activeTab)
+                                }
+                                HudChip("📸", CinemaColors.Cyan) {
+                                    runVideoJs(activeTab, AdBlockEngine.buildCaptureVideoFrameJs())
                                 }
                                 HudChip("Thoát ⛶", CinemaColors.Crimson) { exitFullscreen() }
                             }
@@ -1036,6 +1240,29 @@ class MainActivity : ComponentActivity() {
                     onOpenUrl = { url ->
                         showUpdateSheet = false
                         loadInputInTab(activeTab, url)
+                    }
+                )
+            }
+
+            // Stream Sniffer & Iframe Cinema Bottom Overlay
+            AnimatedVisibility(
+                visible = showStreamSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                StreamSnifferOverlay(
+                    tab = activeTab,
+                    onDismiss = { showStreamSheet = false },
+                    onPopoutIframe = { extractAndPopoutIframe(activeTab) },
+                    onLaunchCinema = { streamUrl ->
+                        showStreamSheet = false
+                        runVideoJs(activeTab, AdBlockEngine.buildLaunchCinemaPlayerJs(streamUrl))
+                        showTransientStatus("🎬 Đã mở luồng video trên Trình phát Cinema!")
+                    },
+                    onCopyStream = { streamUrl -> copyTextToClipboard(streamUrl) },
+                    onOpenDirect = { streamUrl ->
+                        showStreamSheet = false
+                        loadInputInTab(activeTab, streamUrl)
                     }
                 )
             }
@@ -1295,6 +1522,21 @@ class MainActivity : ComponentActivity() {
                 horizontalArrangement = Arrangement.spacedBy(7.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                TurboControlButton(
+                    label = "🚀 Nguồn (${tab.detectedStreams.size})",
+                    accent = if (tab.detectedStreams.isNotEmpty()) CinemaColors.Crimson else CinemaColors.Cyan
+                ) {
+                    showStreamSheet = true
+                }
+                TurboControlButton(
+                    label = "🔊 Boost ${tab.audioBoostPercent}%",
+                    accent = if (tab.audioBoostPercent > 100) CinemaColors.Flame else CinemaColors.TextPrimary
+                ) {
+                    cycleAudioBoost(tab)
+                }
+                TurboControlButton("📸 Chụp", accent = CinemaColors.Cyan) {
+                    runVideoJs(tab, AdBlockEngine.buildCaptureVideoFrameJs())
+                }
                 TurboControlButton("-10s") {
                     runVideoJs(tab, AdBlockEngine.buildSeekVideoJs(-10))
                 }
@@ -1743,10 +1985,9 @@ class MainActivity : ComponentActivity() {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "• AdBlock v2.0: Giả lập VAST XML rỗng bỏ qua QC đầu video, khóa bẫy click ngầm & dọn banner GIF nổi.\n" +
-                        "• Khóa tự động mở tab lạ & chặn nhảy app ngoài (intent://, market://).\n" +
-                        "• Chế độ Siêu Nét HD+/4K HDR lọc nét GPU + Zoom tiêu điểm 2 ngón tay / chạm đúp tới 8.0x.\n" +
-                        "• Thanh Video Turbo: tua +30s/+60s, tốc độ 3.0x, xóa lớp phủ, PiP & 🔥 đốt sạch dấu vết.",
+                    text = "• Bắt link video (.m3u8/.mp4) xuyên mọi Iframe & bung Trình phát Cinema tương thích 12 Web Player.\n" +
+                        "• AdBlock v2.0: giả lập VAST XML rỗng, khóa click ngầm, xóa ép mở App ngoài.\n" +
+                        "• Siêu Nét HD+/4K HDR, Zoom tiêu điểm 2 ngón tay 8.0x, vuốt trái/phải chỉnh Sáng/Âm lượng, giữ 2.0x, Boost âm thanh 300%, phát nền & chụp khung hình.",
                     color = CinemaColors.TextSecondary,
                     fontSize = 12.sp,
                     lineHeight = 18.sp
@@ -1814,7 +2055,20 @@ class MainActivity : ComponentActivity() {
                 ) { enabled ->
                     strictTabLock = enabled
                     currentTab().webView?.evaluateJavascript(
-                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, currentTab().sharpMode.level),
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, currentTab().sharpMode.level, backgroundPlayGlobal),
+                        null
+                    )
+                }
+
+                ShieldToggleRow(
+                    title = "Phát Nền Khi Tắt Màn Hình",
+                    subtitle = "Giữ âm thanh/video phát tiếp khi tắt màn hình hoặc chuyển app khác",
+                    checked = backgroundPlayGlobal
+                ) { enabled ->
+                    backgroundPlayGlobal = enabled
+                    currentTab().backgroundPlayEnabled = enabled
+                    currentTab().webView?.evaluateJavascript(
+                        AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, currentTab().sharpMode.level, backgroundPlayGlobal),
                         null
                     )
                 }
@@ -2483,6 +2737,200 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun StreamSnifferOverlay(
+        tab: BrowserTab,
+        onDismiss: () -> Unit,
+        onPopoutIframe: () -> Unit,
+        onLaunchCinema: (String) -> Unit,
+        onCopyStream: (String) -> Unit,
+        onOpenDirect: (String) -> Unit
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .clickable(enabled = false) {}
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "🚀 Nguồn Video & Bung Iframe",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Bắt luồng .m3u8/.mp4 xuyên Iframe hoặc bung trình phát gốc",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                HorizontalDivider(color = CinemaColors.Border)
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(CinemaColors.Cyan.copy(alpha = 0.16f))
+                        .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(13.dp))
+                        .clickable { onPopoutIframe() }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "🪟 Bung Khung Iframe Video Ra Toàn Trang",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                if (tab.detectedStreams.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Chưa bắt được luồng video nào.\nHãy bấm nút Phát (Play) trên trang web rồi mở lại bảng này!",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 12.sp,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 18.sp
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((tab.detectedStreams.size * 92).coerceIn(100, 320).dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(tab.detectedStreams, key = { it.url }) { stream ->
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(13.dp))
+                                    .background(CinemaColors.BgAmoled)
+                                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(13.dp))
+                                    .padding(10.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = stream.type,
+                                        color = CinemaColors.Crimson,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                    Text(
+                                        text = AdBlockEngine.extractBaseDomain(stream.url),
+                                        color = CinemaColors.TextMuted,
+                                        fontSize = 10.sp
+                                    )
+                                }
+                                Text(
+                                    text = stream.url,
+                                    color = CinemaColors.TextSecondary,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(CinemaColors.Emerald.copy(alpha = 0.18f))
+                                            .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(9.dp))
+                                            .clickable { onLaunchCinema(stream.url) }
+                                            .padding(vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "▶ Phát Cinema",
+                                            color = CinemaColors.Emerald,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(CinemaColors.SurfaceHigh)
+                                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(9.dp))
+                                            .clickable { onCopyStream(stream.url) }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "📋 Copy",
+                                            color = CinemaColors.TextPrimary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(CinemaColors.SurfaceHigh)
+                                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(9.dp))
+                                            .clickable { onOpenDirect(stream.url) }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "↗ Mở",
+                                            color = CinemaColors.Cyan,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
     private fun NavActionItem(
         symbol: String,
         label: String,
@@ -2542,7 +2990,10 @@ class MainActivity : ComponentActivity() {
 
     private class ZoomableFullscreenFrameLayout(
         context: Context,
-        private val onZoomChanged: (Float) -> Unit
+        private val onZoomChanged: (Float) -> Unit,
+        private val onBrightnessSwipe: (Float) -> Unit,
+        private val onVolumeSwipe: (Float) -> Unit,
+        private val onHoldSpeed2x: (Boolean) -> Unit
     ) : FrameLayout(context) {
 
         private var targetView: View? = null
@@ -2551,13 +3002,24 @@ class MainActivity : ComponentActivity() {
         private var ty = 0f
         private var lastX = 0f
         private var lastY = 0f
+        private var downX = 0f
+        private var downY = 0f
         private var lastFocusX = 0f
         private var lastFocusY = 0f
         private var reticleX = 0f
         private var reticleY = 0f
         private var showReticle = false
         private var isIntercepting = false
+        private var swipeAxisMode = 0 // 0=none, 1=brightness(left), 2=volume(right)
+        private var holding2x = false
         private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+
+        private val hold2xRunnable = Runnable {
+            if (!isIntercepting && currentScale <= 1.05f && swipeAxisMode == 0) {
+                holding2x = true
+                onHoldSpeed2x(true)
+            }
+        }
 
         private val reticleHideRunnable = Runnable {
             showReticle = false
@@ -2734,6 +3196,12 @@ class MainActivity : ComponentActivity() {
                 gestureDetector.onTouchEvent(ev)
             }
             if (ev.pointerCount >= 2) {
+                removeCallbacks(hold2xRunnable)
+                if (holding2x) {
+                    holding2x = false
+                    onHoldSpeed2x(false)
+                }
+                swipeAxisMode = 0
                 isIntercepting = true
                 return true
             }
@@ -2741,17 +3209,50 @@ class MainActivity : ComponentActivity() {
                 MotionEvent.ACTION_DOWN -> {
                     lastX = ev.x
                     lastY = ev.y
+                    downX = ev.x
+                    downY = ev.y
                     isIntercepting = false
+                    swipeAxisMode = 0
+                    holding2x = false
+                    removeCallbacks(hold2xRunnable)
+                    postDelayed(hold2xRunnable, 420L)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    val dx = ev.x - downX
+                    val dy = ev.y - downY
+                    if (abs(dx) > touchSlop || abs(dy) > touchSlop) {
+                        removeCallbacks(hold2xRunnable)
+                    }
                     if (currentScale > 1.05f &&
                         (abs(ev.x - lastX) > touchSlop || abs(ev.y - lastY) > touchSlop)
                     ) {
                         isIntercepting = true
                         return true
                     }
+                    if (currentScale <= 1.05f && !holding2x &&
+                        abs(dy) > touchSlop * 1.5f && abs(dy) > abs(dx) * 1.4f
+                    ) {
+                        val relX = if (width > 0) downX / width.toFloat() else 0.5f
+                        if (relX < 0.30f) {
+                            swipeAxisMode = 1
+                            isIntercepting = true
+                            lastY = ev.y
+                            return true
+                        } else if (relX > 0.70f) {
+                            swipeAxisMode = 2
+                            isIntercepting = true
+                            lastY = ev.y
+                            return true
+                        }
+                    }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(hold2xRunnable)
+                    if (holding2x) {
+                        holding2x = false
+                        onHoldSpeed2x(false)
+                    }
+                    swipeAxisMode = 0
                     isIntercepting = false
                 }
             }
@@ -2769,15 +3270,28 @@ class MainActivity : ComponentActivity() {
                     lastY = ev.y
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!scaleDetector.isInProgress && ev.pointerCount == 1 && currentScale > 1.05f) {
-                        tx += ev.x - lastX
-                        ty += ev.y - lastY
-                        applyTransform()
-                        lastX = ev.x
-                        lastY = ev.y
+                    if (!scaleDetector.isInProgress && ev.pointerCount == 1) {
+                        if (swipeAxisMode != 0) {
+                            val delta = (lastY - ev.y) / height.coerceAtLeast(300).toFloat()
+                            lastY = ev.y
+                            if (swipeAxisMode == 1) onBrightnessSwipe(delta)
+                            else if (swipeAxisMode == 2) onVolumeSwipe(delta)
+                        } else if (currentScale > 1.05f) {
+                            tx += ev.x - lastX
+                            ty += ev.y - lastY
+                            applyTransform()
+                            lastX = ev.x
+                            lastY = ev.y
+                        }
                     }
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    removeCallbacks(hold2xRunnable)
+                    if (holding2x) {
+                        holding2x = false
+                        onHoldSpeed2x(false)
+                    }
+                    swipeAxisMode = 0
                     isIntercepting = false
                 }
             }

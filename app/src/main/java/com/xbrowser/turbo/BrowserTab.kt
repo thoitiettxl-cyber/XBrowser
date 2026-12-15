@@ -4,6 +4,7 @@ import android.webkit.WebView
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.util.UUID
@@ -41,6 +42,13 @@ data class SpeedDialItem(
     val accentHex: Long
 )
 
+data class DetectedStream(
+    val url: String,
+    val type: String,
+    val referer: String,
+    val timestamp: Long = System.currentTimeMillis()
+)
+
 class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
     initialUrl: String = ""
@@ -60,11 +68,23 @@ class BrowserTab(
     var videoDurationSec by mutableIntStateOf(0)
     var sharpMode by mutableStateOf(VideoSharpMode.HD_PLUS)
     var videoZoomScale by mutableFloatStateOf(1.0f)
+    var audioBoostPercent by mutableIntStateOf(100)
+    var backgroundPlayEnabled by mutableStateOf(true)
+    val detectedStreams = mutableStateListOf<DetectedStream>()
 
     var webView: WebView? = null
 
     val isHomePage: Boolean
         get() = url.isBlank() || url == "about:blank"
+
+    fun addDetectedStream(streamUrl: String, type: String, referer: String) {
+        if (detectedStreams.any { it.url == streamUrl }) return
+        detectedStreams.add(0, DetectedStream(url = streamUrl, type = type, referer = referer))
+        if (detectedStreams.size > 15) {
+            detectedStreams.removeAt(detectedStreams.lastIndex)
+        }
+        hasVideo = true
+    }
 
     fun resetToHome() {
         url = ""
@@ -80,6 +100,8 @@ class BrowserTab(
         videoPositionSec = 0
         videoDurationSec = 0
         videoZoomScale = 1.0f
+        audioBoostPercent = 100
+        detectedStreams.clear()
     }
 }
 

@@ -215,6 +215,26 @@ object AdBlockEngine {
             lower.contains("imasdk.googleapis.com")
     }
 
+    fun detectVideoStreamType(url: String): String? {
+        if (url.isBlank() || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("blob:")) {
+            return null
+        }
+        if (isAdOrTracker(url) || isVastOrPrerollRequest(url)) {
+            return null
+        }
+        val lower = url.lowercase()
+        val path = runCatching { Uri.parse(url).path?.lowercase() }.getOrNull().orEmpty()
+        return when {
+            path.endsWith(".m3u8") || lower.contains(".m3u8?") -> "HLS .m3u8"
+            path.endsWith(".mpd") || lower.contains(".mpd?") -> "DASH .mpd"
+            path.endsWith(".mp4") || lower.contains(".mp4?") -> "MP4"
+            path.endsWith(".webm") || lower.contains(".webm?") -> "WEBM"
+            path.endsWith(".mkv") || lower.contains(".mkv?") -> "MKV"
+            lower.contains("videoplayback") -> "STREAM"
+            else -> null
+        }
+    }
+
     fun isBlockedScheme(url: String): Boolean {
         val scheme = runCatching { Uri.parse(url).scheme?.lowercase() }.getOrNull() ?: return false
         return BLOCKED_SCHEMES.contains(scheme)
@@ -283,15 +303,40 @@ object AdBlockEngine {
     fun buildBoostScript(
         strictTabLock: Boolean,
         adBlockEnabled: Boolean,
-        sharpLevel: Int = 1
+        sharpLevel: Int = 1,
+        backgroundPlay: Boolean = true
     ): String {
         val blockPopupsFlag = if (strictTabLock) "true" else "false"
         val blockAdsFlag = if (adBlockEnabled) "true" else "false"
+        val bgPlayFlag = if (backgroundPlay) "true" else "false"
         return """
             (function() {
                 try {
                     if (typeof window.__xbSharpLevel === 'undefined') {
                         window.__xbSharpLevel = $sharpLevel;
+                    }
+                    window.__xbBgPlay = $bgPlayFlag;
+
+                    // Background Play Lock: keep audio/video playing when screen turns off or app backgrounds
+                    if ($bgPlayFlag && !window.__xbVisibilityLocked) {
+                        window.__xbVisibilityLocked = true;
+                        try {
+                            Object.defineProperty(document, 'hidden', { get: function() { return false; }, configurable: true });
+                            Object.defineProperty(document, 'webkitHidden', { get: function() { return false; }, configurable: true });
+                            Object.defineProperty(document, 'visibilityState', { get: function() { return 'visible'; }, configurable: true });
+                        } catch (e) {}
+                        ['visibilitychange', 'webkitvisibilitychange', 'pagehide'].forEach(function(evtName) {
+                            window.addEventListener(evtName, function(e) {
+                                if (window.__xbBgPlay) {
+                                    e.stopImmediatePropagation();
+                                }
+                            }, true);
+                            document.addEventListener(evtName, function(e) {
+                                if (window.__xbBgPlay) {
+                                    e.stopImmediatePropagation();
+                                }
+                            }, true);
+                        });
                     }
 
                     // Boost navigator.connection so adaptive HLS/DASH players pick max HD/4K quality
@@ -409,7 +454,10 @@ object AdBlockEngine {
                             '[class*="catfish"], [id*="catfish"], [class*="float-ad"], [class*="sticky-ad"], [class*="banner_gif"],',
                             'a[target="_blank"] > img[src*=".gif"], a[target="_blank"] > img[src*=".webp"][width="320"],',
                             'iframe[src*="exoclick"], iframe[src*="juicyads"], iframe[src*="trafficjunky"],',
-                            'iframe[src*="adsterra"], iframe[src*="popads"], iframe[src*="doubleclick"], iframe[src*="clickadu"]',
+                            'iframe[src*="adsterra"], iframe[src*="popads"], iframe[src*="doubleclick"], iframe[src*="clickadu"],',
+                            'ytm-app-banner, ytm-mealbar-promo-renderer, [class*="DivOpenAppBanner"], [class*="OpenApp"],',
+                            '[data-e2e="open-in-app"], [data-sigil*="m-promo"], [id*="m_login_notice"],',
+                            'shreddit-experience-tree, xpromo-app-selector, [class*="app-promo"], [class*="open-in-app"]',
                             '{ display: none !important; visibility: hidden !important; pointer-events: none !important; }'
                         ].join(' ');
                         (document.head || document.documentElement).appendChild(style);
@@ -449,9 +497,26 @@ object AdBlockEngine {
                         }
                     };
 
+                    window.__xbCollectVideos = function() {
+                        var list = [];
+                        function gather(doc) {
+                            if (!doc) return;
+                            try {
+                                doc.querySelectorAll('video').forEach(function(v) { list.push(v); });
+                                doc.querySelectorAll('iframe').forEach(function(fr) {
+                                    try {
+                                        if (fr.contentDocument) gather(fr.contentDocument);
+                                    } catch (e) {}
+                                });
+                            } catch (e) {}
+                        }
+                        gather(document);
+                        return list;
+                    };
+
                     window.__xbSetSharpMode = function(lvl) {
                         window.__xbSharpLevel = lvl;
-                        document.querySelectorAll('video').forEach(window.__xbApplySharpness);
+                        window.__xbCollectVideos().forEach(window.__xbApplySharpness);
                     };
 
                     function showFocalReticle(x, y, scale, visible) {
@@ -526,12 +591,26 @@ object AdBlockEngine {
                         }
                     }
 
+                    function showHold2xBadge(show) {
+                        var badge = document.getElementById('__xb_hold2x_badge');
+                        if (!badge) {
+                            badge = document.createElement('div');
+                            badge.id = '__xb_hold2x_badge';
+                            badge.style.cssText = 'position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:2147483647;background:rgba(255,46,84,0.92);color:#FFFFFF;border-radius:16px;padding:6px 14px;font-family:sans-serif;font-size:12px;font-weight:800;pointer-events:none;opacity:0;transition:opacity 0.15s;';
+                            badge.textContent = '⏩ Đang giữ 2.0x';
+                            (document.body || document.documentElement).appendChild(badge);
+                        }
+                        badge.style.opacity = show ? '1' : '0';
+                    }
+
                     function attachPinchZoom(v) {
                         if (v.__xbPinchBound) return;
                         v.__xbPinchBound = true;
                         v.__xbZoom = {
                             scale: 1.0, tx: 0, ty: 0,
                             pinching: false, panning: false,
+                            holding2x: false, prevRate: 1.0, holdTimer: null,
+                            swipeMode: null, swipeStartX: 0, swipeStartY: 0, swipeLastY: 0,
                             startDist: 0, startScale: 1.0,
                             startMidX: 0, startMidY: 0,
                             baseCx: 0, baseCy: 0,
@@ -560,9 +639,23 @@ object AdBlockEngine {
                             };
                         }
 
+                        function cancelHold2x(z) {
+                            if (z.holdTimer) {
+                                clearTimeout(z.holdTimer);
+                                z.holdTimer = null;
+                            }
+                            if (z.holding2x) {
+                                z.holding2x = false;
+                                v.playbackRate = z.prevRate || 1.0;
+                                showHold2xBadge(false);
+                            }
+                        }
+
                         v.addEventListener('touchstart', function(e) {
                             var z = v.__xbZoom;
                             if (e.touches.length === 2) {
+                                cancelHold2x(z);
+                                z.swipeMode = null;
                                 z.pinching = true;
                                 z.panning = false;
                                 z.startDist = Math.max(10, dist2(e.touches[0], e.touches[1]));
@@ -583,7 +676,13 @@ object AdBlockEngine {
                                 var now = Date.now();
                                 var tapX = e.touches[0].clientX;
                                 var tapY = e.touches[0].clientY;
+                                z.swipeMode = null;
+                                z.swipeStartX = tapX;
+                                z.swipeStartY = tapY;
+                                z.swipeLastY = tapY;
+
                                 if ((now - z.lastTap) < 280) {
+                                    cancelHold2x(z);
                                     if (z.scale > 1.05) {
                                         z.scale = 1.0;
                                         z.tx = 0;
@@ -608,6 +707,16 @@ object AdBlockEngine {
                                     z.panStartY = tapY;
                                     z.startTx = z.tx;
                                     z.startTy = z.ty;
+                                } else if (!v.paused) {
+                                    z.holdTimer = setTimeout(function() {
+                                        z.holdTimer = null;
+                                        if (!z.pinching && !z.swipeMode) {
+                                            z.prevRate = v.playbackRate || 1.0;
+                                            z.holding2x = true;
+                                            v.playbackRate = 2.0;
+                                            showHold2xBadge(true);
+                                        }
+                                    }, 420);
                                 }
                             }
                         }, { passive: false });
@@ -615,6 +724,7 @@ object AdBlockEngine {
                         v.addEventListener('touchmove', function(e) {
                             var z = v.__xbZoom;
                             if (e.touches.length === 2 && z.pinching) {
+                                cancelHold2x(z);
                                 var d = dist2(e.touches[0], e.touches[1]);
                                 var midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
                                 var midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
@@ -628,26 +738,63 @@ object AdBlockEngine {
                                 showFocalReticle(midX, midY, z.scale, true);
                                 e.preventDefault();
                                 e.stopPropagation();
-                            } else if (e.touches.length === 1 && z.panning && z.scale > 1.05) {
-                                z.tx = z.startTx + (e.touches[0].clientX - z.panStartX);
-                                z.ty = z.startTy + (e.touches[0].clientY - z.panStartY);
-                                applyVideoTransform(v, false, false);
-                                e.preventDefault();
+                            } else if (e.touches.length === 1) {
+                                var curX = e.touches[0].clientX;
+                                var curY = e.touches[0].clientY;
+                                var dx = curX - z.swipeStartX;
+                                var dy = curY - z.swipeStartY;
+                                if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+                                    if (z.holdTimer) {
+                                        clearTimeout(z.holdTimer);
+                                        z.holdTimer = null;
+                                    }
+                                }
+                                if (z.panning && z.scale > 1.05) {
+                                    z.tx = z.startTx + (curX - z.panStartX);
+                                    z.ty = z.startTy + (curY - z.panStartY);
+                                    applyVideoTransform(v, false, false);
+                                    e.preventDefault();
+                                } else if (!z.holding2x && z.scale <= 1.05) {
+                                    var vr = v.getBoundingClientRect();
+                                    if (!z.swipeMode && vr.width >= 260 && vr.height >= 160 && Math.abs(dy) > 18 && Math.abs(dy) > Math.abs(dx) * 1.4) {
+                                        var relX = (z.swipeStartX - vr.left) / vr.width;
+                                        if (relX < 0.28) z.swipeMode = 'brightness';
+                                        else if (relX > 0.72) z.swipeMode = 'volume';
+                                    }
+                                    if (z.swipeMode) {
+                                        var stepDelta = (z.swipeLastY - curY) / Math.max(120, vr.height);
+                                        z.swipeLastY = curY;
+                                        if (window.AndroidVideoBridge) {
+                                            if (z.swipeMode === 'brightness' && window.AndroidVideoBridge.onAdjustBrightness) {
+                                                window.AndroidVideoBridge.onAdjustBrightness(stepDelta);
+                                            } else if (z.swipeMode === 'volume' && window.AndroidVideoBridge.onAdjustVolume) {
+                                                window.AndroidVideoBridge.onAdjustVolume(stepDelta);
+                                            }
+                                        }
+                                        e.preventDefault();
+                                    }
+                                }
                             }
                         }, { passive: false });
 
-                        v.addEventListener('touchend', function(e) {
+                        function endTouch(e) {
                             var z = v.__xbZoom;
                             if (e.touches.length < 2) {
                                 z.pinching = false;
                                 showFocalReticle(z.startMidX, z.startMidY, z.scale, false);
                             }
-                            if (e.touches.length === 0) z.panning = false;
-                        }, { passive: true });
+                            if (e.touches.length === 0) {
+                                z.panning = false;
+                                z.swipeMode = null;
+                                cancelHold2x(z);
+                            }
+                        }
+                        v.addEventListener('touchend', endTouch, { passive: true });
+                        v.addEventListener('touchcancel', endTouch, { passive: true });
                     }
 
                     window.__xbSetVideoZoom = function(targetScale) {
-                        var videos = document.querySelectorAll('video');
+                        var videos = window.__xbCollectVideos();
                         var target = null;
                         for (var i = 0; i < videos.length; i++) {
                             if (!target || !videos[i].paused || videos[i].readyState > target.readyState) {
@@ -664,6 +811,56 @@ object AdBlockEngine {
                         applyVideoTransform(target, true, true);
                         return target.__xbZoom.scale;
                     };
+
+                    // Universal 12-Player Command Bus (HTML5, JWPlayer, VideoJS, Plyr, Fluid, DPlayer, ArtPlayer, Clappr, Flowplayer, HLS, Dash, Shaka + Cross-Origin Iframe postMessage)
+                    window.__xbExecPlayerCommand = function(cmd, val) {
+                        var videos = window.__xbCollectVideos();
+                        var primary = null;
+                        for (var i = 0; i < videos.length; i++) {
+                            if (!primary || !videos[i].paused || videos[i].readyState > primary.readyState) primary = videos[i];
+                        }
+                        if (cmd === 'seek') {
+                            if (primary) {
+                                var next = Math.max(0, (primary.currentTime || 0) + val);
+                                if (primary.duration && isFinite(primary.duration)) next = Math.min(primary.duration, next);
+                                primary.currentTime = next;
+                            } else if (typeof window.jwplayer === 'function') {
+                                try {
+                                    var jp = window.jwplayer();
+                                    jp.seek(Math.max(0, (jp.getPosition() || 0) + val));
+                                } catch (e) {}
+                            }
+                        } else if (cmd === 'speed') {
+                            videos.forEach(function(v) { v.playbackRate = val; });
+                            try { if (typeof window.jwplayer === 'function') window.jwplayer().setPlaybackRate(val); } catch (e) {}
+                            try { if (window.player && window.player.speed !== undefined) window.player.speed = val; } catch (e) {}
+                        } else if (cmd === 'mute') {
+                            videos.forEach(function(v) { v.muted = !!val; });
+                            try { if (typeof window.jwplayer === 'function') window.jwplayer().setMute(!!val); } catch (e) {}
+                        } else if (cmd === 'sharp') {
+                            window.__xbSetSharpMode(val);
+                        } else if (cmd === 'zoom') {
+                            window.__xbSetVideoZoom(val);
+                        }
+
+                        // Forward command to child iframes
+                        try {
+                            document.querySelectorAll('iframe').forEach(function(fr) {
+                                if (fr.contentWindow) {
+                                    fr.contentWindow.postMessage({ __xbCmd: cmd, value: val }, '*');
+                                }
+                            });
+                        } catch (e) {}
+                    };
+
+                    if (!window.__xbMessageListener) {
+                        window.__xbMessageListener = true;
+                        window.addEventListener('message', function(ev) {
+                            if (ev && ev.data && ev.data.__xbCmd && window.__xbExecPlayerCommand) {
+                                window.__xbExecPlayerCommand(ev.data.__xbCmd, ev.data.value);
+                            }
+                        });
+                    }
 
                     function autoSkipVideoAds() {
                         if (!$blockAdsFlag) return;
@@ -719,7 +916,7 @@ object AdBlockEngine {
                     }
 
                     function stripOverlaysOverVideos() {
-                        var videos = document.querySelectorAll('video');
+                        var videos = window.__xbCollectVideos();
                         var removed = 0;
                         videos.forEach(function(v) {
                             v.setAttribute('playsinline', '');
@@ -762,7 +959,7 @@ object AdBlockEngine {
                     }
 
                     function reportVideoState() {
-                        var videos = document.querySelectorAll('video');
+                        var videos = window.__xbCollectVideos();
                         var target = null;
                         for (var i = 0; i < videos.length; i++) {
                             var vid = videos[i];
@@ -787,7 +984,7 @@ object AdBlockEngine {
                     }
 
                     function attachVideoListeners() {
-                        var videos = document.querySelectorAll('video');
+                        var videos = window.__xbCollectVideos();
                         videos.forEach(function(v) {
                             window.__xbApplySharpness(v);
                             attachPinchZoom(v);
@@ -852,17 +1049,8 @@ object AdBlockEngine {
 
     fun buildSeekVideoJs(deltaSeconds: Int): String = """
         (function() {
-            var videos = document.querySelectorAll('video');
-            var target = null;
-            for (var i = 0; i < videos.length; i++) {
-                if (!target || !videos[i].paused || videos[i].readyState > target.readyState) target = videos[i];
-            }
-            if (target) {
-                var next = Math.max(0, (target.currentTime || 0) + ($deltaSeconds));
-                if (target.duration && isFinite(target.duration)) {
-                    next = Math.min(target.duration, next);
-                }
-                target.currentTime = next;
+            if (window.__xbExecPlayerCommand) {
+                window.__xbExecPlayerCommand('seek', $deltaSeconds);
                 return true;
             }
             return false;
@@ -871,29 +1059,142 @@ object AdBlockEngine {
 
     fun buildSetSpeedJs(speed: Float): String = """
         (function() {
-            var videos = document.querySelectorAll('video');
-            var changed = false;
-            videos.forEach(function(v) {
-                v.playbackRate = $speed;
-                changed = true;
-            });
+            if (window.__xbExecPlayerCommand) {
+                window.__xbExecPlayerCommand('speed', $speed);
+            }
             if (window.__xbScanVideos) window.__xbScanVideos();
-            return changed;
+            return true;
         })();
     """.trimIndent()
 
     fun buildSetMutedJs(muted: Boolean): String = """
         (function() {
-            var videos = document.querySelectorAll('video');
-            var changed = false;
-            videos.forEach(function(v) {
-                v.muted = $muted;
-                changed = true;
-            });
+            if (window.__xbExecPlayerCommand) {
+                window.__xbExecPlayerCommand('mute', $muted);
+            }
             if (window.__xbScanVideos) window.__xbScanVideos();
-            return changed;
+            return true;
         })();
     """.trimIndent()
+
+    fun buildSetAudioBoostJs(percent: Int): String = """
+        (function() {
+            var gainVal = Math.max(1.0, Math.min(3.0, $percent / 100.0));
+            var videos = (window.__xbCollectVideos ? window.__xbCollectVideos() : Array.from(document.querySelectorAll('video')));
+            var boosted = false;
+            videos.forEach(function(v) {
+                try {
+                    var AC = window.AudioContext || window.webkitAudioContext;
+                    if (!AC) return;
+                    if (!v.__xbAudioCtx) {
+                        v.__xbAudioCtx = new AC();
+                        v.__xbAudioSrc = v.__xbAudioCtx.createMediaElementSource(v);
+                        v.__xbGainNode = v.__xbAudioCtx.createGain();
+                        v.__xbAudioSrc.connect(v.__xbGainNode);
+                        v.__xbGainNode.connect(v.__xbAudioCtx.destination);
+                    }
+                    if (v.__xbAudioCtx.state === 'suspended') {
+                        v.__xbAudioCtx.resume();
+                    }
+                    v.__xbGainNode.gain.value = gainVal;
+                    boosted = true;
+                } catch (e) {}
+            });
+            return boosted;
+        })();
+    """.trimIndent()
+
+    fun buildCaptureVideoFrameJs(): String = """
+        (function() {
+            try {
+                var videos = (window.__xbCollectVideos ? window.__xbCollectVideos() : Array.from(document.querySelectorAll('video')));
+                var target = null;
+                for (var i = 0; i < videos.length; i++) {
+                    if (!target || !videos[i].paused || videos[i].readyState > target.readyState) target = videos[i];
+                }
+                if (!target) {
+                    if (window.AndroidVideoBridge && window.AndroidVideoBridge.onSaveSnapshot) {
+                        window.AndroidVideoBridge.onSaveSnapshot('ERROR:NO_VIDEO');
+                    }
+                    return false;
+                }
+                var w = target.videoWidth || target.clientWidth || 1280;
+                var h = target.videoHeight || target.clientHeight || 720;
+                var canvas = document.createElement('canvas');
+                canvas.width = w;
+                canvas.height = h;
+                var ctx = canvas.getContext('2d');
+                ctx.drawImage(target, 0, 0, w, h);
+                var dataUrl = canvas.toDataURL('image/png');
+                if (window.AndroidVideoBridge && window.AndroidVideoBridge.onSaveSnapshot) {
+                    window.AndroidVideoBridge.onSaveSnapshot(dataUrl);
+                }
+                return true;
+            } catch (e) {
+                if (window.AndroidVideoBridge && window.AndroidVideoBridge.onSaveSnapshot) {
+                    window.AndroidVideoBridge.onSaveSnapshot('ERROR:CORS');
+                }
+                return false;
+            }
+        })();
+    """.trimIndent()
+
+    fun buildExtractIframeUrlJs(): String = """
+        (function() {
+            try {
+                var best = null;
+                var bestArea = 0;
+                document.querySelectorAll('iframe').forEach(function(fr) {
+                    var src = (fr.src || fr.getAttribute('data-src') || '').trim();
+                    if (!src || src.indexOf('http') !== 0) return;
+                    var low = src.toLowerCase();
+                    if (low.indexOf('exoclick') !== -1 || low.indexOf('juicyads') !== -1 || low.indexOf('adsterra') !== -1 || low.indexOf('doubleclick') !== -1) return;
+                    var r = fr.getBoundingClientRect();
+                    var area = r.width * r.height;
+                    if (area >= bestArea) {
+                        bestArea = area;
+                        best = src;
+                    }
+                });
+                return best || '';
+            } catch (e) { return ''; }
+        })();
+    """.trimIndent()
+
+    fun buildLaunchCinemaPlayerJs(streamUrl: String): String {
+        val safeUrl = streamUrl.replace("\\", "\\\\").replace("'", "\\'")
+        return """
+            (function() {
+                try {
+                    var old = document.getElementById('__xb_cinema_overlay');
+                    if (old) old.remove();
+                    var wrap = document.createElement('div');
+                    wrap.id = '__xb_cinema_overlay';
+                    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#06070B;display:flex;flex-direction:column;align-items:center;justify-content:center;';
+                    var topBar = document.createElement('div');
+                    topBar.style.cssText = 'position:absolute;top:12px;right:12px;z-index:10;display:flex;gap:8px;';
+                    var closeBtn = document.createElement('button');
+                    closeBtn.textContent = '✕ Đóng Cinema';
+                    closeBtn.style.cssText = 'background:#FF2E54;color:#fff;border:none;border-radius:12px;padding:7px 14px;font-weight:700;font-size:12px;';
+                    closeBtn.onclick = function() { wrap.remove(); if (window.__xbScanVideos) window.__xbScanVideos(); };
+                    topBar.appendChild(closeBtn);
+                    var vid = document.createElement('video');
+                    vid.src = '$safeUrl';
+                    vid.controls = true;
+                    vid.autoplay = true;
+                    vid.playsInline = true;
+                    vid.setAttribute('playsinline', '');
+                    vid.style.cssText = 'width:100%;height:100%;max-height:100vh;background:#000;object-fit:contain;';
+                    wrap.appendChild(vid);
+                    wrap.appendChild(topBar);
+                    document.body.appendChild(wrap);
+                    vid.play().catch(function(){});
+                    if (window.__xbScanVideos) window.__xbScanVideos();
+                    return true;
+                } catch (e) { return false; }
+            })();
+        """.trimIndent()
+    }
 
     fun buildForceCleanOverlaysJs(): String = """
         (function() {
