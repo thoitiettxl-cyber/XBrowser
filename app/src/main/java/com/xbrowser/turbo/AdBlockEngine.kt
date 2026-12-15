@@ -431,6 +431,60 @@ object AdBlockEngine {
                         });
                     }
 
+                    // Anti-Fingerprinting Shield & Beacon Blocker
+                    try {
+                        if (!window.__xbPrivacyShielded) {
+                            window.__xbPrivacyShielded = true;
+                            try {
+                                Object.defineProperty(navigator, 'hardwareConcurrency', { get: function() { return 8; }, configurable: true });
+                                Object.defineProperty(navigator, 'deviceMemory', { get: function() { return 8; }, configurable: true });
+                            } catch (e) {}
+                            if (navigator.sendBeacon) {
+                                var origBeacon = navigator.sendBeacon.bind(navigator);
+                                navigator.sendBeacon = function(u, data) {
+                                    if (typeof u === 'string' && isAdUrl(u)) return true;
+                                    return origBeacon(u, data);
+                                };
+                            }
+                        }
+                    } catch (e) {}
+
+                    // Deep Network Hook (fetch & XHR) for hidden .m3u8 / .mpd / .mp4 streams
+                    try {
+                        if (!window.__xbNetHooked) {
+                            window.__xbNetHooked = true;
+                            function __xbReportNetStream(urlStr) {
+                                if (!urlStr || typeof urlStr !== 'string') return;
+                                var low = urlStr.toLowerCase();
+                                if (isAdUrl(low) || low.indexOf('preroll') !== -1 || low.indexOf('vast') !== -1) return;
+                                var kind = null;
+                                if (low.indexOf('.m3u8') !== -1) kind = 'HLS (Hook)';
+                                else if (low.indexOf('.mpd') !== -1) kind = 'DASH (Hook)';
+                                else if (low.indexOf('.mp4') !== -1 && low.indexOf('preview.mp4') === -1) kind = 'MP4 (Hook)';
+                                if (kind && window.AndroidVideoBridge && window.AndroidVideoBridge.onStreamVariantDetected) {
+                                    window.AndroidVideoBridge.onStreamVariantDetected(urlStr, kind);
+                                }
+                            }
+                            if (window.fetch) {
+                                var origFetch = window.fetch;
+                                window.fetch = function(input, init) {
+                                    try {
+                                        var reqUrl = (typeof input === 'string') ? input : (input && input.url);
+                                        __xbReportNetStream(reqUrl);
+                                    } catch (e) {}
+                                    return origFetch.apply(this, arguments);
+                                };
+                            }
+                            if (window.XMLHttpRequest) {
+                                var origOpen = XMLHttpRequest.prototype.open;
+                                XMLHttpRequest.prototype.open = function(method, url) {
+                                    try { __xbReportNetStream(url); } catch (e) {}
+                                    return origOpen.apply(this, arguments);
+                                };
+                            }
+                        }
+                    } catch (e) {}
+
                     // Boost navigator.connection so adaptive HLS/DASH players pick max HD/4K quality
                     try {
                         if (navigator.connection && !window.__xbConnBoosted) {
@@ -579,18 +633,46 @@ object AdBlockEngine {
                         (document.body || document.documentElement).appendChild(svg);
                     }
 
+                    window.__xbColorPreset = window.__xbColorPreset || 'natural';
+
                     window.__xbApplySharpness = function(v) {
                         if (!v || !v.style) return;
                         var lvl = window.__xbSharpLevel || 0;
+                        var preset = window.__xbColorPreset || 'natural';
                         v.style.willChange = 'transform, filter';
                         v.style.imageRendering = 'high-quality';
+                        var filters = [];
                         if (lvl === 2) {
-                            v.style.filter = 'url(#__xb_sharp_4k) contrast(1.13) saturate(1.16) brightness(1.02)';
+                            filters.push('url(#__xb_sharp_4k) contrast(1.13) saturate(1.16) brightness(1.02)');
                         } else if (lvl === 1) {
-                            v.style.filter = 'url(#__xb_sharp_hd) contrast(1.06) saturate(1.08)';
-                        } else {
-                            v.style.filter = 'none';
+                            filters.push('url(#__xb_sharp_hd) contrast(1.06) saturate(1.08)');
                         }
+                        if (preset === 'vivid') {
+                            filters.push('contrast(1.14) saturate(1.28) brightness(1.04)');
+                        } else if (preset === 'warm') {
+                            filters.push('sepia(0.18) saturate(1.18) brightness(1.02)');
+                        } else if (preset === 'night') {
+                            filters.push('brightness(0.84) contrast(0.95) sepia(0.12)');
+                        } else if (preset === 'bw') {
+                            filters.push('grayscale(1) contrast(1.18)');
+                        }
+                        v.style.filter = filters.length > 0 ? filters.join(' ') : 'none';
+                    };
+
+                    window.__xbSetColorPreset = function(preset) {
+                        window.__xbColorPreset = preset || 'natural';
+                        window.__xbCollectVideos().forEach(window.__xbApplySharpness);
+                    };
+
+                    window.__xbJumpPercent = function(pct) {
+                        var videos = window.__xbCollectVideos();
+                        var primary = null;
+                        for (var i = 0; i < videos.length; i++) {
+                            if (!primary || !videos[i].paused || videos[i].readyState > primary.readyState) primary = videos[i];
+                        }
+                        if (!primary || !primary.duration || !isFinite(primary.duration)) return false;
+                        primary.currentTime = Math.max(0, Math.min(primary.duration - 1, (primary.duration * pct) / 100));
+                        return true;
                     };
 
                     window.__xbCollectVideos = function() {
@@ -1078,10 +1160,11 @@ object AdBlockEngine {
                         if (!hlsInst || !hlsInst.config || hlsInst.__xbTuned) return;
                         hlsInst.__xbTuned = true;
                         try {
-                            hlsInst.config.maxBufferLength = 60;
-                            hlsInst.config.maxMaxBufferLength = 120;
-                            hlsInst.config.backBufferLength = 30;
+                            hlsInst.config.maxBufferLength = 90;
+                            hlsInst.config.maxMaxBufferLength = 180;
+                            hlsInst.config.backBufferLength = 45;
                             hlsInst.config.maxBufferHole = 0.5;
+                            hlsInst.config.fragLoadingMaxRetry = 6;
                             hlsInst.config.startFragPrefetch = true;
                             hlsInst.config.enableWorker = true;
                         } catch (e) {}
@@ -1449,6 +1532,58 @@ object AdBlockEngine {
                                 }
                             }
 
+                            // 2b. xHamster initials.xplayerSettings
+                            try {
+                                var xh = window.initials && window.initials.xplayerSettings && window.initials.xplayerSettings.sources;
+                                if (xh && xh.hls && xh.hls.url) {
+                                    extracted = true;
+                                    parseHlsMasterManifest(xh.hls.url);
+                                    if (window.AndroidVideoBridge && window.AndroidVideoBridge.onXVideosStreamsExtracted) {
+                                        window.AndroidVideoBridge.onXVideosStreamsExtracted(xh.hls.url, '', '', document.title || '');
+                                    }
+                                }
+                                if (xh && xh.standard && Array.isArray(xh.standard.h264)) {
+                                    var xhBest = '';
+                                    xh.standard.h264.forEach(function(item) {
+                                        if (item && item.url) {
+                                            xhBest = item.url;
+                                            if (window.AndroidVideoBridge && window.AndroidVideoBridge.onStreamVariantDetected) {
+                                                window.AndroidVideoBridge.onStreamVariantDetected(item.url, 'XH MP4 ' + (item.label || item.quality || 'HD'));
+                                            }
+                                        }
+                                    });
+                                    if (xhBest && window.AndroidVideoBridge && window.AndroidVideoBridge.onXVideosStreamsExtracted) {
+                                        extracted = true;
+                                        window.AndroidVideoBridge.onXVideosStreamsExtracted('', xhBest, '', document.title || '');
+                                    }
+                                }
+                            } catch (e) {}
+
+                            // 2c. RedTube / YouPorn page_params
+                            try {
+                                var pp = window.page_params && window.page_params.video_player_setup;
+                                if (Array.isArray(pp)) {
+                                    pp.forEach(function(entry) {
+                                        if (entry && entry.videoUrl && window.AndroidVideoBridge && window.AndroidVideoBridge.onStreamVariantDetected) {
+                                            extracted = true;
+                                            window.AndroidVideoBridge.onStreamVariantDetected(entry.videoUrl, 'RT ' + (entry.quality || 'HD'));
+                                        }
+                                    });
+                                }
+                            } catch (e) {}
+
+                            // 2d. Direct <video> / <source> scan
+                            window.__xbCollectVideos().forEach(function(v) {
+                                var srcUrl = v.currentSrc || v.src || '';
+                                if (!srcUrl) {
+                                    var sEl = v.querySelector('source[src]');
+                                    if (sEl) srcUrl = sEl.src || '';
+                                }
+                                if (srcUrl && srcUrl.indexOf('http') === 0 && srcUrl.indexOf('preview.mp4') === -1 && window.AndroidVideoBridge && window.AndroidVideoBridge.onStreamVariantDetected) {
+                                    window.AndroidVideoBridge.onStreamVariantDetected(srcUrl, srcUrl.indexOf('.m3u8') !== -1 ? 'HLS' : 'HTML5 Video');
+                                }
+                            });
+
                             // 3. Preconnect video stream CDN origins for instant buffering
                             window.__xbCollectVideos().forEach(function(v) {
                                 if (v.currentSrc && v.currentSrc.indexOf('http') === 0) {
@@ -1605,8 +1740,34 @@ object AdBlockEngine {
                         });
                     }
 
+                    function autoDismissAgeAndCookieGates() {
+                        if (!$blockAdsFlag) return;
+                        try {
+                            var gateSelectors = [
+                                '#disclaimer_background', '#warning-18', '.age-verification-modal',
+                                '#age-verification-container', '.modal-backdrop',
+                                '[id*="cookie-banner"]', '[class*="cookie-consent"]'
+                            ].join(', ');
+                            document.querySelectorAll(gateSelectors).forEach(function(el) {
+                                if (el && el.querySelectorAll('video').length === 0) {
+                                    el.style.setProperty('display', 'none', 'important');
+                                    el.style.setProperty('pointer-events', 'none', 'important');
+                                }
+                            });
+                            document.querySelectorAll('button, a').forEach(function(btn) {
+                                var txt = (btn.innerText || '').trim().toLowerCase();
+                                if ((txt === 'i am 18 or older - enter' || txt === 'enter' || txt === 'accept all' || txt === 'agree & enter') && btn.offsetParent !== null) {
+                                    if (btn.closest('[class*="age"], [id*="age"], [id*="disclaimer"], [class*="cookie"]')) {
+                                        btn.click();
+                                    }
+                                }
+                            });
+                        } catch (e) {}
+                    }
+
                     window.__xbScanVideos = function() {
                         normalizeCleanBlankLinks();
+                        autoDismissAgeAndCookieGates();
                         var removed = $blockAdsFlag ? stripOverlaysOverVideos() : 0;
                         autoSkipVideoAds();
                         attachVideoListeners();
@@ -1643,6 +1804,46 @@ object AdBlockEngine {
                 return true;
             }
             return false;
+        })();
+    """.trimIndent()
+
+    fun buildSetColorPresetJs(preset: String): String = """
+        (function() {
+            if (window.__xbSetColorPreset) {
+                window.__xbSetColorPreset('$preset');
+                return true;
+            }
+            return false;
+        })();
+    """.trimIndent()
+
+    fun buildJumpPercentJs(percent: Int): String = """
+        (function() {
+            if (window.__xbJumpPercent) {
+                return window.__xbJumpPercent($percent);
+            }
+            return false;
+        })();
+    """.trimIndent()
+
+    fun buildSeekToTimeJs(seconds: Int): String = """
+        (function() {
+            var videos = (window.__xbCollectVideos ? window.__xbCollectVideos() : Array.from(document.querySelectorAll('video')));
+            var target = videos[0];
+            if (!target) return false;
+            var applySeek = function() {
+                try {
+                    if (target.duration && isFinite(target.duration) && $seconds < target.duration - 3) {
+                        target.currentTime = $seconds;
+                    }
+                } catch (e) {}
+            };
+            if (target.readyState >= 1) {
+                applySeek();
+            } else {
+                target.addEventListener('loadedmetadata', applySeek, { once: true });
+            }
+            return true;
         })();
     """.trimIndent()
 
@@ -1830,12 +2031,7 @@ object AdBlockEngine {
                     wrap.id = '__xb_cinema_overlay';
                     wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483646;background:#06070B;display:flex;flex-direction:column;align-items:center;justify-content:center;';
                     var topBar = document.createElement('div');
-                    topBar.style.cssText = 'position:absolute;top:12px;right:12px;z-index:10;display:flex;gap:8px;';
-                    var closeBtn = document.createElement('button');
-                    closeBtn.textContent = '✕ Đóng Cinema';
-                    closeBtn.style.cssText = 'background:#FF2E54;color:#fff;border:none;border-radius:12px;padding:7px 14px;font-weight:700;font-size:12px;';
-                    closeBtn.onclick = function() { wrap.remove(); if (window.__xbScanVideos) window.__xbScanVideos(); };
-                    topBar.appendChild(closeBtn);
+                    topBar.style.cssText = 'position:absolute;top:12px;right:12px;left:12px;z-index:10;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px;';
                     var vid = document.createElement('video');
                     vid.src = '$safeUrl';
                     vid.controls = true;
@@ -1843,6 +2039,35 @@ object AdBlockEngine {
                     vid.playsInline = true;
                     vid.setAttribute('playsinline', '');
                     vid.style.cssText = 'width:100%;height:100%;max-height:100vh;background:#000;object-fit:contain;';
+
+                    function makeBtn(label, bg, fn) {
+                        var b = document.createElement('button');
+                        b.textContent = label;
+                        b.style.cssText = 'background:' + bg + ';color:#fff;border:1px solid rgba(255,255,255,0.18);border-radius:10px;padding:6px 10px;font-weight:700;font-size:11px;';
+                        b.onclick = fn;
+                        topBar.appendChild(b);
+                        return b;
+                    }
+                    makeBtn('-15s', 'rgba(20,26,42,0.9)', function() { vid.currentTime = Math.max(0, (vid.currentTime || 0) - 15); });
+                    makeBtn('+15s', 'rgba(20,26,42,0.9)', function() { vid.currentTime = (vid.currentTime || 0) + 15; });
+                    makeBtn('+60s', 'rgba(20,26,42,0.9)', function() { vid.currentTime = (vid.currentTime || 0) + 60; });
+                    var rates = [1.0, 1.5, 2.0];
+                    var rateIdx = 0;
+                    var speedBtn = makeBtn('1.0x', 'rgba(0,229,255,0.22)', function() {
+                        rateIdx = (rateIdx + 1) % rates.length;
+                        vid.playbackRate = rates[rateIdx];
+                        speedBtn.textContent = rates[rateIdx] + 'x';
+                    });
+                    var mirrored = false;
+                    makeBtn('🪞 Lật', 'rgba(20,26,42,0.9)', function() {
+                        mirrored = !mirrored;
+                        vid.style.transform = mirrored ? 'scaleX(-1)' : '';
+                    });
+                    makeBtn('✕ Đóng Cinema', '#FF2E54', function() {
+                        wrap.remove();
+                        if (window.__xbScanVideos) window.__xbScanVideos();
+                    });
+
                     wrap.appendChild(vid);
                     wrap.appendChild(topBar);
                     document.body.appendChild(wrap);

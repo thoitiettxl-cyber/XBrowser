@@ -80,6 +80,86 @@ enum class DnsBoostProvider(
     }
 }
 
+enum class DownloadThreadProfile(
+    val threads: Int,
+    val label: String,
+    val shortBadge: String
+) {
+    THREADS_32(32, "32 Luồng (Chuẩn Turbo)", "⚡ 32 Luồng"),
+    THREADS_64(64, "64 Luồng (Siêu Tốc)", "🚀 64 Luồng"),
+    THREADS_128(128, "128 Luồng (Cực Đại)", "🔥 128 Luồng");
+
+    fun next(): DownloadThreadProfile = when (this) {
+        THREADS_32 -> THREADS_64
+        THREADS_64 -> THREADS_128
+        THREADS_128 -> THREADS_32
+    }
+}
+
+enum class SleepTimerOption(
+    val minutes: Int,
+    val label: String
+) {
+    OFF(0, "Tắt hẹn giờ"),
+    MIN_15(15, "15 phút"),
+    MIN_30(30, "30 phút"),
+    MIN_60(60, "60 phút");
+
+    fun next(): SleepTimerOption = when (this) {
+        OFF -> MIN_15
+        MIN_15 -> MIN_30
+        MIN_30 -> MIN_60
+        MIN_60 -> OFF
+    }
+}
+
+enum class UserAgentProfile(
+    val label: String,
+    val shortBadge: String
+) {
+    ANDROID_MOBILE("Android Di động", "📱 Android"),
+    DESKTOP_PC("Máy tính (Desktop PC)", "🖥 PC"),
+    IOS_SAFARI("iPhone Safari (HLS Gốc)", "🍎 iOS");
+
+    fun next(): UserAgentProfile = when (this) {
+        ANDROID_MOBILE -> DESKTOP_PC
+        DESKTOP_PC -> IOS_SAFARI
+        IOS_SAFARI -> ANDROID_MOBILE
+    }
+}
+
+enum class VideoColorPreset(
+    val code: String,
+    val label: String,
+    val shortBadge: String
+) {
+    NATURAL("natural", "Màu Tự Nhiên", "🎨 Chuẩn"),
+    VIVID_HDR("vivid", "Sống Động HDR", "🎨 Vivid"),
+    WARM_CINEMA("warm", "Ấm Áp Điện Ảnh", "🎨 Ấm"),
+    NIGHT_SOFT("night", "Dịu Mắt Ban Đêm", "🎨 Đêm"),
+    TRUE_BW("bw", "Đen Trắng Cổ Điển", "🎨 ĐenTrắng");
+
+    fun next(): VideoColorPreset = when (this) {
+        NATURAL -> VIVID_HDR
+        VIVID_HDR -> WARM_CINEMA
+        WARM_CINEMA -> NIGHT_SOFT
+        NIGHT_SOFT -> TRUE_BW
+        TRUE_BW -> NATURAL
+    }
+}
+
+data class HyperDownloadState(
+    val active: Boolean = false,
+    val fileName: String = "",
+    val progressPercent: Int = 0,
+    val downloadedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+    val speedBytesPerSec: Long = 0L,
+    val activeThreads: Int = 0,
+    val targetLabel: String = "",
+    val canCancel: Boolean = true
+)
+
 data class SpeedDialItem(
     val id: String = UUID.randomUUID().toString(),
     val title: String,
@@ -124,6 +204,7 @@ class BrowserTab(
     var highestStreamUrl by mutableStateOf("")
     var lowestStreamUrl by mutableStateOf("")
     var fitMode by mutableStateOf(VideoFitMode.CONTAIN)
+    var colorPreset by mutableStateOf(VideoColorPreset.NATURAL)
     var isMirrored by mutableStateOf(false)
     var loopStartSec by mutableIntStateOf(-1)
     var loopEndSec by mutableIntStateOf(-1)
@@ -170,6 +251,7 @@ class BrowserTab(
         highestStreamUrl = ""
         lowestStreamUrl = ""
         fitMode = VideoFitMode.CONTAIN
+        colorPreset = VideoColorPreset.NATURAL
         isMirrored = false
         loopStartSec = -1
         loopEndSec = -1
