@@ -613,34 +613,73 @@ object AdBlockEngine {
                         (document.head || document.documentElement).appendChild(style);
                     }
 
-                    // Inject proven-visible SVG Skia filter pass into document & video ownerDocument.
-                    // On Android WebView inside Jetpack Compose, <feConvolveMatrix> forces Chromium to composite <video>
-                    // into the WebView GPU texture instead of a black SurfaceControl overlay hole-punch.
-                    // __xb_sharp_off uses an exact 1.0 identity matrix (bit-for-bit original picture, zero black screen, zero X-ray).
+                    // Build SVG GPU filters via pure createElementNS (100% CSP TrustedHTML compliant — ZERO innerHTML!).
+                    // Never breaks on YouTube/Google TrustedHTML policies, and never applies url(#...) unless the filter node exists.
                     window.__xbEnsureSharpSvg = function(targetDoc) {
                         var doc = targetDoc || document;
-                        if (!doc || doc.getElementById('__xb_sharp_svg')) return;
+                        if (!doc) return false;
+                        if (doc.getElementById('__xb_sharp_svg')) return true;
                         try {
                             var svgNs = 'http://www.w3.org/2000/svg';
                             var svg = doc.createElementNS(svgNs, 'svg');
-                            svg.id = '__xb_sharp_svg';
+                            svg.setAttribute('id', '__xb_sharp_svg');
                             svg.setAttribute('width', '0');
                             svg.setAttribute('height', '0');
                             svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
-                            svg.innerHTML =
-                                '<defs>' +
-                                '<filter id="__xb_sharp_off" color-interpolation-filters="sRGB">' +
-                                '<feConvolveMatrix order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true"/>' +
-                                '</filter>' +
-                                '<filter id="__xb_sharp_hd" color-interpolation-filters="sRGB">' +
-                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0" preserveAlpha="true"/>' +
-                                '</filter>' +
-                                '<filter id="__xb_sharp_4k" color-interpolation-filters="sRGB">' +
-                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.18 0 -0.18 1.72 -0.18 0 -0.18 0" preserveAlpha="true"/>' +
-                                '</filter>' +
-                                '</defs>';
-                            (doc.body || doc.documentElement).appendChild(svg);
-                        } catch (e) {}
+                            var defs = doc.createElementNS(svgNs, 'defs');
+
+                            function makeFilter(id, kernel, sat, slope, intercept, colorMatrix) {
+                                var f = doc.createElementNS(svgNs, 'filter');
+                                f.setAttribute('id', id);
+                                f.setAttribute('color-interpolation-filters', 'sRGB');
+                                if (kernel) {
+                                    var cm = doc.createElementNS(svgNs, 'feConvolveMatrix');
+                                    cm.setAttribute('order', '3');
+                                    cm.setAttribute('kernelMatrix', kernel);
+                                    cm.setAttribute('edgeMode', 'duplicate');
+                                    cm.setAttribute('preserveAlpha', 'true');
+                                    f.appendChild(cm);
+                                }
+                                if (colorMatrix) {
+                                    var mx = doc.createElementNS(svgNs, 'feColorMatrix');
+                                    mx.setAttribute('type', 'matrix');
+                                    mx.setAttribute('values', colorMatrix);
+                                    f.appendChild(mx);
+                                } else if (sat !== null && sat !== undefined) {
+                                    var cs = doc.createElementNS(svgNs, 'feColorMatrix');
+                                    cs.setAttribute('type', 'saturate');
+                                    cs.setAttribute('values', String(sat));
+                                    f.appendChild(cs);
+                                }
+                                if (slope !== null && slope !== undefined) {
+                                    var ct = doc.createElementNS(svgNs, 'feComponentTransfer');
+                                    ['feFuncR', 'feFuncG', 'feFuncB'].forEach(function(tag) {
+                                        var fn = doc.createElementNS(svgNs, tag);
+                                        fn.setAttribute('type', 'linear');
+                                        fn.setAttribute('slope', String(slope));
+                                        fn.setAttribute('intercept', String(intercept || 0));
+                                        ct.appendChild(fn);
+                                    });
+                                    f.appendChild(ct);
+                                }
+                                defs.appendChild(f);
+                            }
+
+                            makeFilter('__xb_sharp_hd', '0 -0.09 0 -0.09 1.36 -0.09 0 -0.09 0', 1.05, 1.03, -0.01, null);
+                            makeFilter('__xb_sharp_4k', '0 -0.16 0 -0.16 1.64 -0.16 0 -0.16 0', 1.11, 1.06, -0.02, null);
+                            makeFilter('__xb_color_vivid', null, 1.16, 1.05, -0.015, null);
+                            makeFilter('__xb_color_warm', null, null, null, null, '1.06 0.04 0 0 0  0.02 1.02 0 0 0  0 0 0.90 0 0  0 0 0 1 0');
+                            makeFilter('__xb_color_night', null, null, null, null, '0.90 0 0 0 0  0 0.86 0 0 0  0 0 0.78 0 0  0 0 0 1 0');
+                            makeFilter('__xb_color_bw', null, 0, 1.08, -0.02, null);
+
+                            svg.appendChild(defs);
+                            var host = doc.body || doc.documentElement;
+                            if (!host) return false;
+                            host.appendChild(svg);
+                            return !!doc.getElementById('__xb_sharp_svg');
+                        } catch (e) {
+                            return false;
+                        }
                     };
                     window.__xbEnsureSharpSvg(document);
 
@@ -651,30 +690,45 @@ object AdBlockEngine {
                         var lvl = window.__xbSharpLevel || 0;
                         var preset = window.__xbColorPreset || 'natural';
                         var hasNightInvert = !!(document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive);
-                        window.__xbEnsureSharpSvg(v.ownerDocument || document);
-                        v.style.willChange = 'transform, filter';
-                        v.style.imageRendering = 'high-quality';
+                        // Never force will-change:filter on <video>
+                        v.style.removeProperty('will-change');
+                        if (lvl === 0 && preset === 'natural' && !hasNightInvert) {
+                            v.style.removeProperty('filter');
+                            v.style.removeProperty('image-rendering');
+                            return;
+                        }
+                        var targetDoc = v.ownerDocument || document;
+                        window.__xbEnsureSharpSvg(targetDoc);
+                        var hasSvgId = function(id) { return !!(targetDoc && targetDoc.getElementById(id)); };
                         var filters = [];
                         if (hasNightInvert) {
                             filters.push('invert(1) hue-rotate(180deg)');
                         }
                         if (lvl === 2) {
-                            filters.push('url(#__xb_sharp_4k) contrast(1.06) saturate(1.10) brightness(1.01)');
+                            if (hasSvgId('__xb_sharp_4k')) filters.push('url(#__xb_sharp_4k)');
+                            else filters.push('contrast(1.06) saturate(1.10) brightness(1.01)');
                         } else if (lvl === 1) {
-                            filters.push('url(#__xb_sharp_hd) contrast(1.03) saturate(1.05)');
-                        } else {
-                            filters.push('url(#__xb_sharp_off)');
+                            if (hasSvgId('__xb_sharp_hd')) filters.push('url(#__xb_sharp_hd)');
+                            else filters.push('contrast(1.03) saturate(1.05)');
                         }
                         if (preset === 'vivid') {
-                            filters.push('contrast(1.06) saturate(1.16) brightness(1.01)');
+                            if (hasSvgId('__xb_color_vivid')) filters.push('url(#__xb_color_vivid)');
+                            else filters.push('contrast(1.05) saturate(1.16)');
                         } else if (preset === 'warm') {
-                            filters.push('sepia(0.14) saturate(1.12) brightness(1.01)');
+                            if (hasSvgId('__xb_color_warm')) filters.push('url(#__xb_color_warm)');
+                            else filters.push('sepia(0.14) saturate(1.10)');
                         } else if (preset === 'night') {
-                            filters.push('brightness(0.86) contrast(0.96) sepia(0.10)');
+                            if (hasSvgId('__xb_color_night')) filters.push('url(#__xb_color_night)');
+                            else filters.push('brightness(0.86) contrast(0.96)');
                         } else if (preset === 'bw') {
-                            filters.push('grayscale(1) contrast(1.12)');
+                            if (hasSvgId('__xb_color_bw')) filters.push('url(#__xb_color_bw)');
+                            else filters.push('grayscale(1) contrast(1.08)');
                         }
-                        v.style.filter = filters.join(' ');
+                        if (filters.length > 0) {
+                            v.style.filter = filters.join(' ');
+                        } else {
+                            v.style.removeProperty('filter');
+                        }
                     };
 
                     window.__xbSetColorPreset = function(preset) {
@@ -721,10 +775,17 @@ object AdBlockEngine {
                             reticle = document.createElement('div');
                             reticle.id = '__xb_focal_reticle';
                             reticle.style.cssText = 'position:fixed;width:62px;height:62px;margin-left:-31px;margin-top:-31px;border-radius:50%;border:2px solid #00E5FF;box-shadow:0 0 14px rgba(0,229,255,0.65),inset 0 0 8px rgba(0,229,255,0.28);pointer-events:none;z-index:2147483647;opacity:0;transition:opacity 0.16s ease;';
-                            reticle.innerHTML =
-                                '<div style="position:absolute;left:50%;top:10px;bottom:10px;width:1.5px;margin-left:-0.75px;background:rgba(0,229,255,0.85);"></div>' +
-                                '<div style="position:absolute;top:50%;left:10px;right:10px;height:1.5px;margin-top:-0.75px;background:rgba(0,229,255,0.85);"></div>' +
-                                '<div id="__xb_reticle_txt" style="position:absolute;left:50%;top:-24px;transform:translateX(-50%);background:rgba(6,7,11,0.9);color:#00E5FF;border:1px solid rgba(0,229,255,0.55);border-radius:10px;padding:2px 7px;font-family:sans-serif;font-size:11px;font-weight:700;white-space:nowrap;">1.0x</div>';
+                            var vLine = document.createElement('div');
+                            vLine.style.cssText = 'position:absolute;left:50%;top:10px;bottom:10px;width:1.5px;margin-left:-0.75px;background:rgba(0,229,255,0.85);';
+                            var hLine = document.createElement('div');
+                            hLine.style.cssText = 'position:absolute;top:50%;left:10px;right:10px;height:1.5px;margin-top:-0.75px;background:rgba(0,229,255,0.85);';
+                            var txtEl = document.createElement('div');
+                            txtEl.id = '__xb_reticle_txt';
+                            txtEl.style.cssText = 'position:absolute;left:50%;top:-24px;transform:translateX(-50%);background:rgba(6,7,11,0.9);color:#00E5FF;border:1px solid rgba(0,229,255,0.55);border-radius:10px;padding:2px 7px;font-family:sans-serif;font-size:11px;font-weight:700;white-space:nowrap;';
+                            txtEl.textContent = '1.0x';
+                            reticle.appendChild(vLine);
+                            reticle.appendChild(hLine);
+                            reticle.appendChild(txtEl);
                             (document.body || document.documentElement).appendChild(reticle);
                         }
                         var label = document.getElementById('__xb_reticle_txt');
