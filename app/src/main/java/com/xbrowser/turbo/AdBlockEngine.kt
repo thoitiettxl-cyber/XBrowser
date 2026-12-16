@@ -613,11 +613,47 @@ object AdBlockEngine {
                         (document.head || document.documentElement).appendChild(style);
                     }
 
-                    // Remove legacy aggressive SVG convolution filter if present (avoids X-ray halo on Android WebView video)
-                    var oldSharpSvg = document.getElementById('__xb_sharp_svg');
-                    if (oldSharpSvg && oldSharpSvg.parentNode) {
-                        oldSharpSvg.parentNode.removeChild(oldSharpSvg);
-                    }
+                    // Ensure safe, gentle SVG filters exist in the video's ownerDocument (avoids Android WebView CSS-filter black screen & v3.1.0 X-ray over-sharpening)
+                    window.__xbEnsureSharpSvg = function(targetDoc) {
+                        var doc = targetDoc || document;
+                        if (!doc || doc.getElementById('__xb_sharp_svg')) return;
+                        try {
+                            var svgNs = 'http://www.w3.org/2000/svg';
+                            var svg = doc.createElementNS(svgNs, 'svg');
+                            svg.id = '__xb_sharp_svg';
+                            svg.setAttribute('width', '0');
+                            svg.setAttribute('height', '0');
+                            svg.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:0;height:0;overflow:hidden;pointer-events:none;';
+                            svg.innerHTML =
+                                '<defs>' +
+                                '<filter id="__xb_sharp_hd" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.08 0 -0.08 1.32 -0.08 0 -0.08 0" edgeMode="duplicate" preserveAlpha="true"/>' +
+                                '<feColorMatrix type="saturate" values="1.06"/>' +
+                                '<feComponentTransfer><feFuncR type="linear" slope="1.04" intercept="-0.015"/><feFuncG type="linear" slope="1.04" intercept="-0.015"/><feFuncB type="linear" slope="1.04" intercept="-0.015"/></feComponentTransfer>' +
+                                '</filter>' +
+                                '<filter id="__xb_sharp_4k" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0" edgeMode="duplicate" preserveAlpha="true"/>' +
+                                '<feColorMatrix type="saturate" values="1.12"/>' +
+                                '<feComponentTransfer><feFuncR type="linear" slope="1.08" intercept="-0.025"/><feFuncG type="linear" slope="1.08" intercept="-0.025"/><feFuncB type="linear" slope="1.08" intercept="-0.025"/></feComponentTransfer>' +
+                                '</filter>' +
+                                '<filter id="__xb_color_vivid" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+                                '<feColorMatrix type="saturate" values="1.18"/>' +
+                                '<feComponentTransfer><feFuncR type="linear" slope="1.06" intercept="-0.02"/><feFuncG type="linear" slope="1.06" intercept="-0.02"/><feFuncB type="linear" slope="1.06" intercept="-0.02"/></feComponentTransfer>' +
+                                '</filter>' +
+                                '<filter id="__xb_color_warm" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+                                '<feColorMatrix type="matrix" values="1.06 0.04 0 0 0  0.02 1.02 0 0 0  0 0 0.90 0 0  0 0 0 1 0"/>' +
+                                '</filter>' +
+                                '<filter id="__xb_color_night" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+                                '<feColorMatrix type="matrix" values="0.90 0 0 0 0  0 0.86 0 0 0  0 0 0.78 0 0  0 0 0 1 0"/>' +
+                                '</filter>' +
+                                '<filter id="__xb_color_bw" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
+                                '<feColorMatrix type="saturate" values="0"/>' +
+                                '<feComponentTransfer><feFuncR type="linear" slope="1.08" intercept="-0.02"/><feFuncG type="linear" slope="1.08" intercept="-0.02"/><feFuncB type="linear" slope="1.08" intercept="-0.02"/></feComponentTransfer>' +
+                                '</filter>' +
+                                '</defs>';
+                            (doc.body || doc.documentElement).appendChild(svg);
+                        } catch (e) {}
+                    };
 
                     window.__xbColorPreset = window.__xbColorPreset || 'natural';
 
@@ -625,30 +661,34 @@ object AdBlockEngine {
                         if (!v || !v.style) return;
                         var lvl = window.__xbSharpLevel || 0;
                         var preset = window.__xbColorPreset || 'natural';
-                        v.style.willChange = 'transform, filter';
-                        v.style.imageRendering = 'high-quality';
+                        var hasNightInvert = !!(document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive);
+                        // Never force will-change:filter on Android WebView video (causes black screen on hardware surfaces)
+                        v.style.removeProperty('will-change');
+                        if (lvl === 0 && preset === 'natural' && !hasNightInvert) {
+                            v.style.removeProperty('filter');
+                            v.style.removeProperty('image-rendering');
+                            return;
+                        }
+                        window.__xbEnsureSharpSvg(v.ownerDocument || document);
                         var filters = [];
-                        // Preserve video true colors if page Night Mode inversion CSS is active
-                        if (document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive) {
+                        if (hasNightInvert) {
                             filters.push('invert(1) hue-rotate(180deg)');
                         }
                         if (lvl === 2) {
-                            // 4K HDR: Clean native GPU optical tone-mapping (vivid depth, zero edge halo / X-ray overlay)
-                            filters.push('contrast(1.08) saturate(1.13) brightness(1.02)');
+                            filters.push('url(#__xb_sharp_4k)');
                         } else if (lvl === 1) {
-                            // HD+: Subtle crisp clarity
-                            filters.push('contrast(1.04) saturate(1.06) brightness(1.01)');
+                            filters.push('url(#__xb_sharp_hd)');
                         }
                         if (preset === 'vivid') {
-                            filters.push('contrast(1.06) saturate(1.16) brightness(1.01)');
+                            filters.push('url(#__xb_color_vivid)');
                         } else if (preset === 'warm') {
-                            filters.push('sepia(0.14) saturate(1.12) brightness(1.01)');
+                            filters.push('url(#__xb_color_warm)');
                         } else if (preset === 'night') {
-                            filters.push('brightness(0.86) contrast(0.96) sepia(0.10)');
+                            filters.push('url(#__xb_color_night)');
                         } else if (preset === 'bw') {
-                            filters.push('grayscale(1) contrast(1.12)');
+                            filters.push('url(#__xb_color_bw)');
                         }
-                        v.style.filter = filters.length > 0 ? filters.join(' ') : 'none';
+                        v.style.filter = filters.join(' ');
                     };
 
                     window.__xbSetColorPreset = function(preset) {

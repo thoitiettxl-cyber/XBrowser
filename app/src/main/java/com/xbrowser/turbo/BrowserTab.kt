@@ -207,7 +207,7 @@ class BrowserTab(
     var isMuted by mutableStateOf(false)
     var videoPositionSec by mutableIntStateOf(0)
     var videoDurationSec by mutableIntStateOf(0)
-    var sharpMode by mutableStateOf(VideoSharpMode.HD_PLUS)
+    var sharpMode by mutableStateOf(VideoSharpMode.OFF)
     var videoZoomScale by mutableFloatStateOf(1.0f)
     var audioBoostPercent by mutableIntStateOf(100)
     var backgroundPlayEnabled by mutableStateOf(true)
