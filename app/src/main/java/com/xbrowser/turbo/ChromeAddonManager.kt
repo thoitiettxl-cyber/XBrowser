@@ -29,6 +29,7 @@ object ChromeAddonManager {
     private const val PREFS_NAME = "xb_addons_prefs"
     private const val KEY_USER_ADDONS = "user_addons_json"
     private const val KEY_BUILTIN_DISABLED = "builtin_disabled_ids"
+    private const val KEY_BUILTIN_DEFAULTS_V2 = "builtin_defaults_migrated_v2"
     private const val MAX_CRX_BYTES = 25 * 1024 * 1024 // 25 MB safety limit
 
     private val builtInCatalog = listOf(
@@ -106,9 +107,23 @@ object ChromeAddonManager {
         }
     }
 
-    fun listAddons(context: Context): List<InstalledChromeAddon> {
+    private fun readDisabledBuiltIns(context: Context): Set<String> {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val disabledBuiltIns = prefs.getStringSet(KEY_BUILTIN_DISABLED, emptySet()).orEmpty()
+        val defaultDisabled = builtInCatalog.filterNot { it.enabled }.map { it.id }.toSet()
+        if (!prefs.contains(KEY_BUILTIN_DISABLED) || !prefs.getBoolean(KEY_BUILTIN_DEFAULTS_V2, false)) {
+            val migrated = prefs.getStringSet(KEY_BUILTIN_DISABLED, emptySet()).orEmpty().toMutableSet()
+            migrated.addAll(defaultDisabled)
+            prefs.edit()
+                .putStringSet(KEY_BUILTIN_DISABLED, HashSet(migrated))
+                .putBoolean(KEY_BUILTIN_DEFAULTS_V2, true)
+                .apply()
+            return migrated
+        }
+        return prefs.getStringSet(KEY_BUILTIN_DISABLED, defaultDisabled).orEmpty().toSet()
+    }
+
+    fun listAddons(context: Context): List<InstalledChromeAddon> {
+        val disabledBuiltIns = readDisabledBuiltIns(context)
         val builtIns = builtInCatalog.map { it.copy(enabled = !disabledBuiltIns.contains(it.id)) }
         val userAddons = loadUserAddons(context)
         return userAddons + builtIns
@@ -117,9 +132,12 @@ object ChromeAddonManager {
     fun toggleAddon(context: Context, addonId: String, enabled: Boolean) {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         if (addonId.startsWith("builtin_")) {
-            val nextSet = prefs.getStringSet(KEY_BUILTIN_DISABLED, emptySet()).orEmpty().toMutableSet()
+            val nextSet = readDisabledBuiltIns(context).toMutableSet()
             if (enabled) nextSet.remove(addonId) else nextSet.add(addonId)
-            prefs.edit().putStringSet(KEY_BUILTIN_DISABLED, nextSet).apply()
+            prefs.edit()
+                .putStringSet(KEY_BUILTIN_DISABLED, HashSet(nextSet))
+                .putBoolean(KEY_BUILTIN_DEFAULTS_V2, true)
+                .apply()
             return
         }
         val list = loadUserAddons(context).map { addon ->
@@ -608,17 +626,21 @@ object ChromeAddonManager {
                         }
                     }
 
-                    // 3. Night Mode CSS (preserves images & videos without inverting media colors)
+                    // 3. Night Mode CSS (exact counter-inversion so video never turns into X-ray negative)
                     var nightStyle = document.getElementById('__xb_night_mode_css');
+                    window.__xbNightInvertActive = $isDarkActive;
                     if ($isDarkActive) {
                         if (!nightStyle) {
                             nightStyle = document.createElement('style');
                             nightStyle.id = '__xb_night_mode_css';
-                            nightStyle.textContent = 'html { filter: invert(0.92) hue-rotate(180deg) !important; background: #0B0E17 !important; } img, picture, canvas, iframe { filter: invert(1) hue-rotate(180deg) !important; } video { filter: invert(1) hue-rotate(180deg); }';
+                            nightStyle.textContent = 'html { filter: invert(1) hue-rotate(180deg) !important; background: #0B0E17 !important; } img, picture, canvas, iframe { filter: invert(1) hue-rotate(180deg) !important; } video { filter: invert(1) hue-rotate(180deg); }';
                             (document.head || document.documentElement).appendChild(nightStyle);
                         }
                     } else if (nightStyle) {
                         nightStyle.remove();
+                    }
+                    if (window.__xbCollectVideos && window.__xbApplySharpness) {
+                        window.__xbCollectVideos().forEach(window.__xbApplySharpness);
                     }
 
                     // 4. Built-in Add-on: Copy & Right-Click Unlocker

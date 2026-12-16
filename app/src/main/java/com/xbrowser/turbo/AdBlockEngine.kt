@@ -613,24 +613,10 @@ object AdBlockEngine {
                         (document.head || document.documentElement).appendChild(style);
                     }
 
-                    // Inject SVG GPU Unsharp Mask filters for Super-Sharp HD+ and 4K HDR
-                    if (!document.getElementById('__xb_sharp_svg')) {
-                        var svgNs = 'http://www.w3.org/2000/svg';
-                        var svg = document.createElementNS(svgNs, 'svg');
-                        svg.id = '__xb_sharp_svg';
-                        svg.setAttribute('width', '0');
-                        svg.setAttribute('height', '0');
-                        svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
-                        svg.innerHTML =
-                            '<defs>' +
-                            '<filter id="__xb_sharp_hd" color-interpolation-filters="sRGB">' +
-                            '<feConvolveMatrix order="3" kernelMatrix="0 -0.35 0 -0.35 2.4 -0.35 0 -0.35 0" preserveAlpha="true"/>' +
-                            '</filter>' +
-                            '<filter id="__xb_sharp_4k" color-interpolation-filters="sRGB">' +
-                            '<feConvolveMatrix order="3" kernelMatrix="0 -0.65 0 -0.65 3.6 -0.65 0 -0.65 0" preserveAlpha="true"/>' +
-                            '</filter>' +
-                            '</defs>';
-                        (document.body || document.documentElement).appendChild(svg);
+                    // Remove legacy aggressive SVG convolution filter if present (avoids X-ray halo on Android WebView video)
+                    var oldSharpSvg = document.getElementById('__xb_sharp_svg');
+                    if (oldSharpSvg && oldSharpSvg.parentNode) {
+                        oldSharpSvg.parentNode.removeChild(oldSharpSvg);
                     }
 
                     window.__xbColorPreset = window.__xbColorPreset || 'natural';
@@ -642,19 +628,25 @@ object AdBlockEngine {
                         v.style.willChange = 'transform, filter';
                         v.style.imageRendering = 'high-quality';
                         var filters = [];
+                        // Preserve video true colors if page Night Mode inversion CSS is active
+                        if (document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive) {
+                            filters.push('invert(1) hue-rotate(180deg)');
+                        }
                         if (lvl === 2) {
-                            filters.push('url(#__xb_sharp_4k) contrast(1.13) saturate(1.16) brightness(1.02)');
+                            // 4K HDR: Clean native GPU optical tone-mapping (vivid depth, zero edge halo / X-ray overlay)
+                            filters.push('contrast(1.08) saturate(1.13) brightness(1.02)');
                         } else if (lvl === 1) {
-                            filters.push('url(#__xb_sharp_hd) contrast(1.06) saturate(1.08)');
+                            // HD+: Subtle crisp clarity
+                            filters.push('contrast(1.04) saturate(1.06) brightness(1.01)');
                         }
                         if (preset === 'vivid') {
-                            filters.push('contrast(1.14) saturate(1.28) brightness(1.04)');
+                            filters.push('contrast(1.06) saturate(1.16) brightness(1.01)');
                         } else if (preset === 'warm') {
-                            filters.push('sepia(0.18) saturate(1.18) brightness(1.02)');
+                            filters.push('sepia(0.14) saturate(1.12) brightness(1.01)');
                         } else if (preset === 'night') {
-                            filters.push('brightness(0.84) contrast(0.95) sepia(0.12)');
+                            filters.push('brightness(0.86) contrast(0.96) sepia(0.10)');
                         } else if (preset === 'bw') {
-                            filters.push('grayscale(1) contrast(1.18)');
+                            filters.push('grayscale(1) contrast(1.12)');
                         }
                         v.style.filter = filters.length > 0 ? filters.join(' ') : 'none';
                     };

@@ -1,4 +1,4 @@
-# XBrowser Turbo v3.1.0
+# XBrowser Turbo v3.1.1
 
 Trình duyệt WebView Android ẩn danh tốc độ cao (Kotlin + Jetpack Compose) với giao diện trang chủ gọn gàng, toàn bộ công cụ và **5 bộ giao diện tùy biến** được gom gọn trong **Cài đặt**, tìm kiếm mặc định qua **Google**, hỗ trợ **Add-on Google Chrome (`.crx` / Chrome Web Store)**, bộ tải **Siêu Phân Luồng 32 / 64 / 128 luồng** và lõi phát video đa nền tảng.
 
