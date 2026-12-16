@@ -521,12 +521,12 @@ object ChromeAddonManager {
         context: Context,
         pageUrl: String,
         floatingVideoPinEnabled: Boolean,
-        braveNightModeEnabled: Boolean
+        nightModeEnabled: Boolean
     ): String {
         val allAddons = listAddons(context)
         val enabledIds = allAddons.filter { it.enabled }.map { it.id }.toSet()
-        val isDarkActive = braveNightModeEnabled || enabledIds.contains("builtin_dark")
-        val cocCocPinFlag = if (floatingVideoPinEnabled) "true" else "false"
+        val isDarkActive = nightModeEnabled || enabledIds.contains("builtin_dark")
+        val floatingPinFlag = if (floatingVideoPinEnabled) "true" else "false"
 
         val sb = StringBuilder()
         sb.append(
@@ -608,12 +608,12 @@ object ChromeAddonManager {
                         }
                     }
 
-                    // 3. Brave Night Mode CSS (preserves images & videos without inverting media colors)
-                    var nightStyle = document.getElementById('__xb_brave_night_css');
+                    // 3. Night Mode CSS (preserves images & videos without inverting media colors)
+                    var nightStyle = document.getElementById('__xb_night_mode_css');
                     if ($isDarkActive) {
                         if (!nightStyle) {
                             nightStyle = document.createElement('style');
-                            nightStyle.id = '__xb_brave_night_css';
+                            nightStyle.id = '__xb_night_mode_css';
                             nightStyle.textContent = 'html { filter: invert(0.92) hue-rotate(180deg) !important; background: #0B0E17 !important; } img, picture, canvas, iframe { filter: invert(1) hue-rotate(180deg) !important; } video { filter: invert(1) hue-rotate(180deg); }';
                             (document.head || document.documentElement).appendChild(nightStyle);
                         }
@@ -666,16 +666,16 @@ object ChromeAddonManager {
                         });
                     }
 
-                    // 7. Cốc Cốc Floating Video Pin Bar (Tải nhanh | PiP | Siêu nét | 2x)
-                    if ($cocCocPinFlag) {
+                    // 7. Floating Video Pin Bar (Tải nhanh | PiP | 2x)
+                    if ($floatingPinFlag) {
                         document.querySelectorAll('video').forEach(function(v) {
                             var vr = v.getBoundingClientRect();
                             if (vr.width < 220 || vr.height < 120) return;
                             var p = (v.closest && v.closest('#video-player-bg, #html5video, .video-player, .player-wrapper')) || v.parentElement;
-                            if (!p || p.querySelector('.__xb_coccoc_pin')) return;
+                            if (!p || p.querySelector('.__xb_video_pin')) return;
                             if (getComputedStyle(p).position === 'static') p.style.position = 'relative';
                             var bar = document.createElement('div');
-                            bar.className = '__xb_coccoc_pin';
+                            bar.className = '__xb_video_pin';
                             bar.style.cssText = 'position:absolute;top:8px;right:8px;z-index:2147483645;display:flex;gap:5px;background:rgba(8,11,20,0.86);border:1px solid rgba(0,230,118,0.48);border-radius:12px;padding:4px 7px;backdrop-filter:blur(6px);';
                             function mk(txt, color, onClk) {
                                 var btn = document.createElement('button');
@@ -701,7 +701,7 @@ object ChromeAddonManager {
                             p.appendChild(bar);
                         });
                     } else {
-                        document.querySelectorAll('.__xb_coccoc_pin').forEach(function(el) { el.remove(); });
+                        document.querySelectorAll('.__xb_video_pin').forEach(function(el) { el.remove(); });
                     }
             """.trimIndent()
         )

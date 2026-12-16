@@ -14,9 +14,7 @@ enum class SearchEngine(
     val badge: String,
     val searchUrlPrefix: String
 ) {
-    DUCKDUCKGO("DuckDuckGo Ẩn danh", "DDG", "https://duckduckgo.com/?q="),
-    GOOGLE("Google", "GG", "https://www.google.com/search?q="),
-    BING_VIDEO("Bing Video", "BING", "https://www.bing.com/videos/search?q=")
+    GOOGLE("Google", "Google", "https://www.google.com/search?q=")
 }
 
 enum class VideoSharpMode(
@@ -102,10 +100,10 @@ enum class AppThemePreset(
     val shortBadge: String
 ) {
     AMOLED_CYBER("amoled", "Đen AMOLED", "🌑 AMOLED"),
-    BRAVE_LION("brave", "Brave Orange", "🦁 Brave"),
-    COCCOC_GREEN("coccoc", "Cốc Cốc Emerald", "🟢 Cốc Cốc"),
-    OCEAN_GLASS("ocean", "Đại Dương Kính", "🌊 Ocean"),
-    DAYLIGHT_PRO("light", "Sáng Thương Mại", "☀️ Sáng");
+    CRIMSON_PRO("crimson", "Đỏ Cam Neon", "🔥 Cam Neon"),
+    EMERALD_PRO("emerald", "Xanh Ngọc Lục Bảo", "🟢 Ngọc Lục"),
+    OCEAN_GLASS("ocean", "Đại Dương Kính", "🌊 Đại Dương"),
+    DAYLIGHT_PRO("light", "Sáng Tiêu Chuẩn", "☀️ Sáng");
 
     companion object {
         fun fromCode(code: String?): AppThemePreset {
@@ -279,9 +277,9 @@ class BrowserTab(
 
 object BrowserDefaults {
     val defaultSpeedDials = listOf(
-        SpeedDialItem(title = "DuckDuckGo", url = "https://duckduckgo.com", accentHex = 0xFFFF6B35),
-        SpeedDialItem(title = "Bing Videos", url = "https://www.bing.com/videos", accentHex = 0xFF00E5FF),
         SpeedDialItem(title = "Google", url = "https://www.google.com", accentHex = 0xFF4285F4),
-        SpeedDialItem(title = "Test Video MP4", url = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4", accentHex = 0xFFFF2E54)
+        SpeedDialItem(title = "Google Video", url = "https://www.google.com/videohp", accentHex = 0xFF00E5FF),
+        SpeedDialItem(title = "YouTube", url = "https://m.youtube.com", accentHex = 0xFFFF2E54),
+        SpeedDialItem(title = "Chrome Web Store", url = "https://chromewebstore.google.com", accentHex = 0xFF00E676)
     )
 }
