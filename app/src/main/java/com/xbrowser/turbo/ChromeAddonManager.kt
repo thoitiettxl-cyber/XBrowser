@@ -693,7 +693,7 @@ object ChromeAddonManager {
                         document.querySelectorAll('video').forEach(function(v) {
                             var vr = v.getBoundingClientRect();
                             if (vr.width < 220 || vr.height < 120) return;
-                            var p = (v.closest && v.closest('#video-player-bg, #html5video, .video-player, .player-wrapper')) || v.parentElement;
+                            var p = (v.closest && v.closest('#movie_player, .html5-video-player, #video-player-bg, #html5video, .video-player, .player-wrapper')) || v.parentElement;
                             if (!p || p.querySelector('.__xb_video_pin')) return;
                             if (getComputedStyle(p).position === 'static') p.style.position = 'relative';
                             var bar = document.createElement('div');

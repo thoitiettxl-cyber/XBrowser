@@ -912,7 +912,7 @@ object AdBlockEngine {
                     }
 
                     function attachPinchZoom(v) {
-                        var touchHost = (v.closest && v.closest('#html5video, #player, .video-player, .player-wrapper')) || v.parentElement || v;
+                        var touchHost = (v.closest && v.closest('#movie_player, .html5-video-player, #html5video, #player, .video-player, .player-wrapper')) || v.parentElement || v;
                         if (v.__xbPinchBound && touchHost.__xbHostBound) return;
                         v.__xbPinchBound = true;
                         touchHost.__xbHostBound = true;
@@ -930,11 +930,22 @@ object AdBlockEngine {
                             panStartX: 0, panStartY: 0,
                             lastTap: 0
                         };
+                        // CRITICAL: Never set overflow:hidden on zero-height wrappers like YouTube's .html5-video-container
+                        // (clips the absolute-positioned <video> to 0px height = black screen with audio!).
                         var parent = v.parentElement;
-                        if (parent) {
-                            var pStyle = window.getComputedStyle(parent);
-                            if (pStyle.overflow !== 'hidden') {
-                                parent.style.overflow = 'hidden';
+                        if (parent && parent.classList && parent.classList.contains('html5-video-container')) {
+                            if (parent.style.overflow === 'hidden') {
+                                parent.style.removeProperty('overflow');
+                            }
+                        } else if (touchHost && touchHost !== v) {
+                            var vr = v.getBoundingClientRect();
+                            var tr = touchHost.getBoundingClientRect();
+                            var hasFullBox = tr.width >= Math.max(120, vr.width * 0.9) && tr.height >= Math.max(80, vr.height * 0.9);
+                            if (hasFullBox) {
+                                var tStyle = window.getComputedStyle(touchHost);
+                                if (tStyle.overflow !== 'hidden') {
+                                    touchHost.style.overflow = 'hidden';
+                                }
                             }
                         }
 
@@ -1737,8 +1748,8 @@ object AdBlockEngine {
                             v.setAttribute('playsinline', '');
                             v.setAttribute('webkit-playsinline', '');
                             v.playsInline = true;
-                            var isXvPlayer = !!(v.closest && v.closest('#html5video, #hlsplayer, #video-player-bg'));
-                            if (!isXvPlayer && !v.hasAttribute('controls')) {
+                            var isCustomPlayer = !!(v.closest && v.closest('#html5video, #hlsplayer, #video-player-bg, #movie_player, .html5-video-player, ytm-player'));
+                            if (!isCustomPlayer && !v.hasAttribute('controls')) {
                                 v.setAttribute('controls', 'true');
                             }
                             if (v.preload === 'none' || !v.preload) {
@@ -1750,7 +1761,7 @@ object AdBlockEngine {
                             var rect = v.getBoundingClientRect();
                             if (rect.width < 240 || rect.height < 135) return;
 
-                            var parent = !isXvPlayer ? v.parentElement : null;
+                            var parent = !isCustomPlayer ? v.parentElement : null;
                             if (parent) {
                                 var siblings = parent.querySelectorAll('a, div, iframe, span');
                                 siblings.forEach(function(el) {
