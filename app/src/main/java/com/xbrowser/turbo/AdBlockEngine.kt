@@ -613,7 +613,10 @@ object AdBlockEngine {
                         (document.head || document.documentElement).appendChild(style);
                     }
 
-                    // Ensure safe, gentle SVG filters exist in the video's ownerDocument (avoids Android WebView CSS-filter black screen & v3.1.0 X-ray over-sharpening)
+                    // Inject proven-visible SVG Skia filter pass into document & video ownerDocument.
+                    // On Android WebView inside Jetpack Compose, <feConvolveMatrix> forces Chromium to composite <video>
+                    // into the WebView GPU texture instead of a black SurfaceControl overlay hole-punch.
+                    // __xb_sharp_off uses an exact 1.0 identity matrix (bit-for-bit original picture, zero black screen, zero X-ray).
                     window.__xbEnsureSharpSvg = function(targetDoc) {
                         var doc = targetDoc || document;
                         if (!doc || doc.getElementById('__xb_sharp_svg')) return;
@@ -623,37 +626,23 @@ object AdBlockEngine {
                             svg.id = '__xb_sharp_svg';
                             svg.setAttribute('width', '0');
                             svg.setAttribute('height', '0');
-                            svg.style.cssText = 'position:fixed;left:-9999px;top:-9999px;width:0;height:0;overflow:hidden;pointer-events:none;';
+                            svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
                             svg.innerHTML =
                                 '<defs>' +
-                                '<filter id="__xb_sharp_hd" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.08 0 -0.08 1.32 -0.08 0 -0.08 0" edgeMode="duplicate" preserveAlpha="true"/>' +
-                                '<feColorMatrix type="saturate" values="1.06"/>' +
-                                '<feComponentTransfer><feFuncR type="linear" slope="1.04" intercept="-0.015"/><feFuncG type="linear" slope="1.04" intercept="-0.015"/><feFuncB type="linear" slope="1.04" intercept="-0.015"/></feComponentTransfer>' +
+                                '<filter id="__xb_sharp_off" color-interpolation-filters="sRGB">' +
+                                '<feConvolveMatrix order="3" kernelMatrix="0 0 0 0 1 0 0 0 0" preserveAlpha="true"/>' +
                                 '</filter>' +
-                                '<filter id="__xb_sharp_4k" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.14 0 -0.14 1.56 -0.14 0 -0.14 0" edgeMode="duplicate" preserveAlpha="true"/>' +
-                                '<feColorMatrix type="saturate" values="1.12"/>' +
-                                '<feComponentTransfer><feFuncR type="linear" slope="1.08" intercept="-0.025"/><feFuncG type="linear" slope="1.08" intercept="-0.025"/><feFuncB type="linear" slope="1.08" intercept="-0.025"/></feComponentTransfer>' +
+                                '<filter id="__xb_sharp_hd" color-interpolation-filters="sRGB">' +
+                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.10 0 -0.10 1.40 -0.10 0 -0.10 0" preserveAlpha="true"/>' +
                                 '</filter>' +
-                                '<filter id="__xb_color_vivid" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-                                '<feColorMatrix type="saturate" values="1.18"/>' +
-                                '<feComponentTransfer><feFuncR type="linear" slope="1.06" intercept="-0.02"/><feFuncG type="linear" slope="1.06" intercept="-0.02"/><feFuncB type="linear" slope="1.06" intercept="-0.02"/></feComponentTransfer>' +
-                                '</filter>' +
-                                '<filter id="__xb_color_warm" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-                                '<feColorMatrix type="matrix" values="1.06 0.04 0 0 0  0.02 1.02 0 0 0  0 0 0.90 0 0  0 0 0 1 0"/>' +
-                                '</filter>' +
-                                '<filter id="__xb_color_night" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-                                '<feColorMatrix type="matrix" values="0.90 0 0 0 0  0 0.86 0 0 0  0 0 0.78 0 0  0 0 0 1 0"/>' +
-                                '</filter>' +
-                                '<filter id="__xb_color_bw" x="0%" y="0%" width="100%" height="100%" color-interpolation-filters="sRGB">' +
-                                '<feColorMatrix type="saturate" values="0"/>' +
-                                '<feComponentTransfer><feFuncR type="linear" slope="1.08" intercept="-0.02"/><feFuncG type="linear" slope="1.08" intercept="-0.02"/><feFuncB type="linear" slope="1.08" intercept="-0.02"/></feComponentTransfer>' +
+                                '<filter id="__xb_sharp_4k" color-interpolation-filters="sRGB">' +
+                                '<feConvolveMatrix order="3" kernelMatrix="0 -0.18 0 -0.18 1.72 -0.18 0 -0.18 0" preserveAlpha="true"/>' +
                                 '</filter>' +
                                 '</defs>';
                             (doc.body || doc.documentElement).appendChild(svg);
                         } catch (e) {}
                     };
+                    window.__xbEnsureSharpSvg(document);
 
                     window.__xbColorPreset = window.__xbColorPreset || 'natural';
 
@@ -662,31 +651,28 @@ object AdBlockEngine {
                         var lvl = window.__xbSharpLevel || 0;
                         var preset = window.__xbColorPreset || 'natural';
                         var hasNightInvert = !!(document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive);
-                        // Never force will-change:filter on Android WebView video (causes black screen on hardware surfaces)
-                        v.style.removeProperty('will-change');
-                        if (lvl === 0 && preset === 'natural' && !hasNightInvert) {
-                            v.style.removeProperty('filter');
-                            v.style.removeProperty('image-rendering');
-                            return;
-                        }
                         window.__xbEnsureSharpSvg(v.ownerDocument || document);
+                        v.style.willChange = 'transform, filter';
+                        v.style.imageRendering = 'high-quality';
                         var filters = [];
                         if (hasNightInvert) {
                             filters.push('invert(1) hue-rotate(180deg)');
                         }
                         if (lvl === 2) {
-                            filters.push('url(#__xb_sharp_4k)');
+                            filters.push('url(#__xb_sharp_4k) contrast(1.06) saturate(1.10) brightness(1.01)');
                         } else if (lvl === 1) {
-                            filters.push('url(#__xb_sharp_hd)');
+                            filters.push('url(#__xb_sharp_hd) contrast(1.03) saturate(1.05)');
+                        } else {
+                            filters.push('url(#__xb_sharp_off)');
                         }
                         if (preset === 'vivid') {
-                            filters.push('url(#__xb_color_vivid)');
+                            filters.push('contrast(1.06) saturate(1.16) brightness(1.01)');
                         } else if (preset === 'warm') {
-                            filters.push('url(#__xb_color_warm)');
+                            filters.push('sepia(0.14) saturate(1.12) brightness(1.01)');
                         } else if (preset === 'night') {
-                            filters.push('url(#__xb_color_night)');
+                            filters.push('brightness(0.86) contrast(0.96) sepia(0.10)');
                         } else if (preset === 'bw') {
-                            filters.push('url(#__xb_color_bw)');
+                            filters.push('grayscale(1) contrast(1.12)');
                         }
                         v.style.filter = filters.join(' ');
                     };

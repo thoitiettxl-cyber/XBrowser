@@ -520,8 +520,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT
             )
             setBackgroundColor(AndroidColor.parseColor("#06070B"))
-            // Keep default LAYER_TYPE_NONE (Activity already has android:hardwareAccelerated="true")
-            // Forcing LAYER_TYPE_HARDWARE creates an extra FBO that breaks hardware <video> compositing (black screen).
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
 
             settings.apply {
                 javaScriptEnabled = true
