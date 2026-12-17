@@ -32,6 +32,9 @@ import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
 import android.provider.Settings
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Rational
 import android.view.GestureDetector
@@ -283,6 +286,16 @@ class MainActivity : ComponentActivity() {
     private var findMatchCurrent by mutableIntStateOf(0)
     private var findMatchTotal by mutableIntStateOf(0)
 
+    // Voice Search Dual-Engine state (Inline SpeechRecognizer + System RecognizerIntent fallback)
+    private var voiceSearchLanguage by mutableStateOf("vi-VN")
+    private var showVoiceSheet by mutableStateOf(false)
+    private var voiceIsListening by mutableStateOf(false)
+    private var voicePartialText by mutableStateOf("")
+    private var voiceErrorText by mutableStateOf<String?>(null)
+    private var voiceRmsLevel by mutableFloatStateOf(0f)
+    private val voiceCandidates = mutableStateListOf<String>()
+    private var speechRecognizer: SpeechRecognizer? = null
+
     private data class LinkContextInfo(
         val linkUrl: String,
         val imageUrl: String
@@ -354,6 +367,19 @@ class MainActivity : ComponentActivity() {
         val cb = pendingRuntimePermCallback
         pendingRuntimePermCallback = null
         cb?.invoke(grants.values.any { it })
+    }
+
+    private val voiceIntentLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            val matches = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+            val spoken = matches?.firstOrNull()?.trim().orEmpty()
+            if (spoken.isNotBlank()) {
+                showVoiceSheet = false
+                executeVoiceSearchQuery(spoken)
+            }
+        }
     }
 
     private var blockedAdsCount by mutableIntStateOf(0)
@@ -527,6 +553,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        stopVoiceSearch(closeSheet = true)
         if (restoreTabsEnabled && !wipeOnExitEnabled) {
             BrowserDataStore.saveSessionTabs(applicationContext, tabs.toList(), activeTabId)
         }
@@ -798,6 +825,212 @@ class MainActivity : ComponentActivity() {
         findMatchCurrent = 0
         findMatchTotal = 0
         currentTab().webView?.clearMatches()
+    }
+
+    private fun startVoiceSearch() {
+        val hasAudioPerm = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasAudioPerm) {
+            pendingRuntimePermCallback = { granted ->
+                if (granted) {
+                    launchInlineOrFallbackVoice()
+                } else {
+                    launchSystemVoiceFallback()
+                }
+            }
+            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.RECORD_AUDIO))
+            return
+        }
+        launchInlineOrFallbackVoice()
+    }
+
+    private fun launchInlineOrFallbackVoice() {
+        showVoiceSheet = true
+        voicePartialText = ""
+        voiceErrorText = null
+        voiceRmsLevel = 0f
+        voiceCandidates.clear()
+
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            voiceIsListening = false
+            launchSystemVoiceFallback()
+            return
+        }
+
+        stopInlineSpeechRecognizerOnly()
+        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
+        if (recognizer == null) {
+            launchSystemVoiceFallback()
+            return
+        }
+        speechRecognizer = recognizer
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceSearchLanguage)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, voiceSearchLanguage)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1500L)
+        }
+
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                voiceIsListening = true
+                voiceErrorText = null
+            }
+
+            override fun onBeginningOfSpeech() {
+                voiceIsListening = true
+                voiceErrorText = null
+            }
+
+            override fun onRmsChanged(rmsdB: Float) {
+                voiceRmsLevel = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+            }
+
+            override fun onBufferReceived(buffer: ByteArray?) {}
+
+            override fun onEndOfSpeech() {
+                voiceIsListening = false
+                voiceRmsLevel = 0f
+            }
+
+            override fun onError(error: Int) {
+                voiceIsListening = false
+                voiceRmsLevel = 0f
+                val needFallback = error == SpeechRecognizer.ERROR_CLIENT ||
+                    error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ||
+                    error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                if (needFallback) {
+                    stopInlineSpeechRecognizerOnly()
+                    launchSystemVoiceFallback()
+                    return
+                }
+                voiceErrorText = when (error) {
+                    SpeechRecognizer.ERROR_NO_MATCH -> "Không nghe rõ — hãy chạm Micro để nói lại"
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Chưa nghe thấy giọng nói — hãy thử nói lại"
+                    SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Lỗi kết nối mạng khi nhận diện giọng nói"
+                    SpeechRecognizer.ERROR_AUDIO -> "Lỗi thu âm Micro"
+                    else -> "Không nhận diện được (mã $error) — thử bấm Dùng Giọng Nói Hệ Thống"
+                }
+            }
+
+            override fun onResults(results: Bundle?) {
+                voiceIsListening = false
+                voiceRmsLevel = 0f
+                val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty()
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                if (matches.isEmpty()) {
+                    voiceErrorText = "Không nhận diện được từ khóa — chạm Micro để nói lại"
+                    return
+                }
+                voicePartialText = matches.first()
+                voiceCandidates.clear()
+                voiceCandidates.addAll(matches.take(4))
+                showVoiceSheet = false
+                stopInlineSpeechRecognizerOnly()
+                executeVoiceSearchQuery(matches.first())
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val partial = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()?.trim().orEmpty()
+                if (partial.isNotBlank()) {
+                    voicePartialText = partial
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) {}
+        })
+
+        runCatching {
+            voiceIsListening = true
+            recognizer.startListening(intent)
+        }.onFailure {
+            voiceIsListening = false
+            stopInlineSpeechRecognizerOnly()
+            launchSystemVoiceFallback()
+        }
+    }
+
+    private fun launchSystemVoiceFallback() {
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, voiceSearchLanguage)
+            putExtra(RecognizerIntent.EXTRA_PROMPT, if (voiceSearchLanguage.startsWith("vi")) "Nói từ khóa hoặc trang web cần mở..." else "Speak to search Google...")
+        }
+        runCatching {
+            voiceIntentLauncher.launch(intent)
+        }.onFailure {
+            voiceErrorText = "Thiết bị chưa cài dịch vụ Nhận diện giọng nói Google"
+            showTransientStatus("⚠️ Thiết bị chưa hỗ trợ nhận diện giọng nói hệ thống")
+        }
+    }
+
+    private fun stopInlineSpeechRecognizerOnly() {
+        runCatching {
+            speechRecognizer?.cancel()
+            speechRecognizer?.destroy()
+        }
+        speechRecognizer = null
+    }
+
+    private fun stopVoiceSearch(closeSheet: Boolean) {
+        stopInlineSpeechRecognizerOnly()
+        voiceIsListening = false
+        voiceRmsLevel = 0f
+        if (closeSheet) {
+            showVoiceSheet = false
+        }
+    }
+
+    private fun resolveVoiceSpokenInput(spoken: String): String {
+        val cleaned = spoken.trim()
+        val lower = cleaned.lowercase()
+        val ytSearchPrefixes = listOf("tìm trên youtube ", "youtube ", "xem youtube ", "mở youtube ")
+        for (prefix in ytSearchPrefixes) {
+            if (lower.startsWith(prefix) && cleaned.length > prefix.length) {
+                val q = cleaned.substring(prefix.length).trim()
+                if (q.isNotBlank()) {
+                    val enc = runCatching { URLEncoder.encode(q, "UTF-8") }.getOrDefault(q)
+                    return "https://m.youtube.com/results?search_query=$enc"
+                }
+            }
+        }
+        val directSites = mapOf(
+            "youtube" to "https://m.youtube.com",
+            "mở youtube" to "https://m.youtube.com",
+            "google" to "https://www.google.com",
+            "mở google" to "https://www.google.com",
+            "facebook" to "https://m.facebook.com",
+            "mở facebook" to "https://m.facebook.com",
+            "tiktok" to "https://www.tiktok.com",
+            "mở tiktok" to "https://www.tiktok.com",
+            "gmail" to "https://mail.google.com",
+            "mở gmail" to "https://mail.google.com",
+            "shopee" to "https://shopee.vn",
+            "mở shopee" to "https://shopee.vn",
+            "vnexpress" to "https://vnexpress.net",
+            "mở vnexpress" to "https://vnexpress.net",
+            "chrome web store" to "https://chromewebstore.google.com",
+            "mở chrome web store" to "https://chromewebstore.google.com",
+            "xvideos" to "https://www.xvideos.com",
+            "mở xvideos" to "https://www.xvideos.com",
+            "videoxx" to "https://www.videoxx.com",
+            "mở videoxx" to "https://www.videoxx.com"
+        )
+        directSites[lower]?.let { return it }
+        return cleaned
+    }
+
+    private fun executeVoiceSearchQuery(spoken: String) {
+        val target = resolveVoiceSpokenInput(spoken)
+        showTransientStatus("🎤 \"$spoken\"")
+        loadInputInTab(currentTab(), target)
     }
 
     private fun panicBurnAll() {
@@ -1835,6 +2068,7 @@ class MainActivity : ComponentActivity() {
         saveHistoryEnabled = prefs.getBoolean("save_history", true)
         webTextZoom = prefs.getInt("web_text_zoom", 100).coerceIn(80, 150)
         flagSecureEnabled = prefs.getBoolean("flag_secure", false)
+        voiceSearchLanguage = prefs.getString("voice_lang", "vi-VN") ?: "vi-VN"
     }
 
     private fun saveCommercialUiPrefs() {
@@ -1848,6 +2082,7 @@ class MainActivity : ComponentActivity() {
             .putBoolean("save_history", saveHistoryEnabled)
             .putInt("web_text_zoom", webTextZoom)
             .putBoolean("flag_secure", flagSecureEnabled)
+            .putString("voice_lang", voiceSearchLanguage)
             .apply()
     }
 
@@ -2128,6 +2363,7 @@ class MainActivity : ComponentActivity() {
         BackHandler {
             when {
                 bossKeyStealthMode -> bossKeyStealthMode = false
+                showVoiceSheet -> stopVoiceSearch(closeSheet = true)
                 pendingJsDialog != null -> {
                     pendingJsDialog?.jsResult?.cancel()
                     pendingJsDialog?.jsPromptResult?.cancel()
@@ -2648,6 +2884,17 @@ class MainActivity : ComponentActivity() {
                     onClose = { pendingExternalIntent = null }
                 )
             }
+
+            // Live Inline Voice Search Overlay
+            AnimatedVisibility(
+                visible = showVoiceSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                VoiceSearchOverlay(
+                    onDismiss = { stopVoiceSearch(closeSheet = true) }
+                )
+            }
         }
     }
 
@@ -2783,6 +3030,19 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = 4.dp)
                         )
                     }
+
+                    Text(
+                        text = "🎤",
+                        fontSize = 14.sp,
+                        modifier = Modifier
+                            .clickable {
+                                isEditingAddress = false
+                                omniboxSuggestions = emptyList()
+                                focusManager.clearFocus()
+                                startVoiceSearch()
+                            }
+                            .padding(horizontal = 3.dp)
+                    )
 
                     if (!activeTab.isHomePage && !isEditingAddress) {
                         Text(
@@ -3492,6 +3752,19 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                     Text(
+                        text = "🎤",
+                        fontSize = 15.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(CinemaColors.Cyan.copy(alpha = 0.16f))
+                            .clickable {
+                                focusManager.clearFocus()
+                                startVoiceSearch()
+                            }
+                            .padding(horizontal = 7.dp, vertical = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text(
                         text = "📋 Dán",
                         color = CinemaColors.Cyan,
                         fontSize = 11.sp,
@@ -3892,6 +4165,10 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
                     val toolItems = listOf(
+                        "🎤 Giọng nói" to {
+                            onDismiss()
+                            startVoiceSearch()
+                        },
                         "🔍 Tìm trong trang" to {
                             onDismiss()
                             if (!activePageTab.isHomePage) showFindBar = true
@@ -7736,6 +8013,183 @@ class MainActivity : ComponentActivity() {
                             }
                             .padding(horizontal = 12.dp, vertical = 8.dp)
                     )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun VoiceSearchOverlay(onDismiss: () -> Unit) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xCC000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .background(CinemaColors.Surface)
+                    .border(
+                        1.dp,
+                        Brush.linearGradient(listOf(CinemaColors.Cyan.copy(alpha = 0.6f), CinemaColors.Crimson.copy(alpha = 0.5f))),
+                        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                    )
+                    .clickable(enabled = false) {}
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Header + Language Switcher (vi-VN / en-US)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "🎤 Tìm Kiếm Giọng Nói",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("vi-VN" to "🇻🇳 VI", "en-US" to "🇺🇸 EN").forEach { (code, label) ->
+                            val selected = voiceSearchLanguage == code
+                            Text(
+                                text = label,
+                                color = if (selected) CinemaColors.Cyan else CinemaColors.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (selected) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
+                                    .border(1.dp, if (selected) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        voiceSearchLanguage = code
+                                        saveCommercialUiPrefs()
+                                        launchInlineOrFallbackVoice()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Pulsing Mic Ring driven by real-time RMS audio level
+                val ringScale = 1f + (voiceRmsLevel * 0.28f)
+                Box(
+                    modifier = Modifier
+                        .size((92 * ringScale).dp)
+                        .clip(CircleShape)
+                        .background(
+                            if (voiceIsListening) CinemaColors.Crimson.copy(alpha = 0.22f)
+                            else CinemaColors.Cyan.copy(alpha = 0.14f)
+                        )
+                        .border(
+                            2.dp,
+                            if (voiceIsListening) CinemaColors.Crimson else CinemaColors.Cyan,
+                            CircleShape
+                        )
+                        .clickable {
+                            if (voiceIsListening) {
+                                stopInlineSpeechRecognizerOnly()
+                                voiceIsListening = false
+                            } else {
+                                launchInlineOrFallbackVoice()
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(CircleShape)
+                            .background(if (voiceIsListening) CinemaColors.Crimson else CinemaColors.Cyan),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (voiceIsListening) "🎙️" else "🎤",
+                            fontSize = 26.sp
+                        )
+                    }
+                }
+
+                // Live streaming partial text / prompt / error
+                Text(
+                    text = when {
+                        voicePartialText.isNotBlank() -> "\"$voicePartialText\""
+                        voiceErrorText != null -> voiceErrorText.orEmpty()
+                        voiceIsListening -> if (voiceSearchLanguage.startsWith("vi")) "Đang lắng nghe... Hãy nói từ khóa hoặc \"Mở YouTube\"" else "Listening... Speak to search Google"
+                        else -> "Chạm biểu tượng Micro để nói lại"
+                    },
+                    color = when {
+                        voicePartialText.isNotBlank() -> CinemaColors.TextPrimary
+                        voiceErrorText != null -> CinemaColors.Flame
+                        else -> CinemaColors.TextSecondary
+                    },
+                    fontSize = if (voicePartialText.isNotBlank()) 15.sp else 12.sp,
+                    fontWeight = if (voicePartialText.isNotBlank()) FontWeight.Bold else FontWeight.Medium
+                )
+
+                // Voice Quick Hints
+                Text(
+                    text = "Gợi ý: \"Mở YouTube\" • \"Tìm trên YouTube ...\" • \"Thời tiết hôm nay\"",
+                    color = CinemaColors.TextMuted,
+                    fontSize = 10.sp
+                )
+
+                // Action buttons
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (voicePartialText.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.2f))
+                                .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
+                                .clickable {
+                                    val spoken = voicePartialText
+                                    stopVoiceSearch(closeSheet = true)
+                                    executeVoiceSearchQuery(spoken)
+                                }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("🔍 Tìm Ngay", color = CinemaColors.Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(11.dp))
+                            .clickable {
+                                stopInlineSpeechRecognizerOnly()
+                                voiceIsListening = false
+                                launchSystemVoiceFallback()
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("🌐 Mic Hệ Thống", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(11.dp))
+                            .clickable { onDismiss() }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Đóng", color = CinemaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                    }
                 }
             }
         }
