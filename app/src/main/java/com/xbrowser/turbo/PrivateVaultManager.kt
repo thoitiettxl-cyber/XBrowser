@@ -2,11 +2,15 @@ package com.xbrowser.turbo
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.webkit.MimeTypeMap
+import androidx.core.content.FileProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -29,13 +33,25 @@ import java.net.URLDecoder
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 
+enum class VaultFileKind(val icon: String, val label: String) {
+    VIDEO("🎬", "Video"),
+    IMAGE("🖼", "Ảnh"),
+    PDF("📄", "PDF"),
+    AUDIO("🎵", "Âm thanh"),
+    TEXT("📝", "Tài liệu"),
+    ARCHIVE("📦", "File nén"),
+    OTHER("📁", "Tệp")
+}
+
 data class VaultMediaItem(
     val file: File,
     val name: String,
-    val isVideo: Boolean,
+    val kind: VaultFileKind,
     val sizeBytes: Long,
     val modifiedMs: Long
-)
+) {
+    val isVideo: Boolean get() = kind == VaultFileKind.VIDEO
+}
 
 data class HyperDownloadResult(
     val fileName: String,
@@ -70,6 +86,19 @@ object PrivateVaultManager {
         return dir
     }
 
+    fun classifyFile(fileName: String): VaultFileKind {
+        val ext = fileName.substringAfterLast('.', "").lowercase()
+        return when (ext) {
+            "mp4", "webm", "mkv", "ts", "mov", "m4v", "3gp", "avi", "flv" -> VaultFileKind.VIDEO
+            "jpg", "jpeg", "png", "webp", "gif", "bmp", "heic", "heif" -> VaultFileKind.IMAGE
+            "pdf" -> VaultFileKind.PDF
+            "mp3", "m4a", "wav", "ogg", "aac", "flac", "opus" -> VaultFileKind.AUDIO
+            "txt", "md", "json", "xml", "csv", "log", "html", "htm", "css", "js", "kt", "java", "py", "yml", "yaml", "ini", "conf", "sh", "sql" -> VaultFileKind.TEXT
+            "zip", "crx", "jar" -> VaultFileKind.ARCHIVE
+            else -> VaultFileKind.OTHER
+        }
+    }
+
     fun listItems(context: Context): List<VaultMediaItem> {
         val dir = vaultDir(context)
         return dir.listFiles()
@@ -78,19 +107,123 @@ object PrivateVaultManager {
             }
             ?.sortedByDescending { it.lastModified() }
             ?.map { file ->
-                val lower = file.name.lowercase()
                 VaultMediaItem(
                     file = file,
                     name = file.name,
-                    isVideo = lower.endsWith(".mp4") ||
-                        lower.endsWith(".webm") ||
-                        lower.endsWith(".mkv") ||
-                        lower.endsWith(".ts"),
+                    kind = classifyFile(file.name),
                     sizeBytes = file.length(),
                     modifiedMs = file.lastModified()
                 )
             }
             .orEmpty()
+    }
+
+    suspend fun importUriToVault(
+        context: Context,
+        uri: Uri,
+        displayName: String?
+    ): VaultMediaItem = withContext(Dispatchers.IO) {
+        val dir = vaultDir(context)
+        val rawName = displayName?.trim().orEmpty().ifBlank {
+            uri.lastPathSegment?.substringAfterLast('/')?.trim().orEmpty()
+        }
+        val mime = context.contentResolver.getType(uri).orEmpty()
+        val extFromMime = MimeTypeMap.getSingleton().getExtensionFromMimeType(mime).orEmpty()
+        val existingExt = rawName.substringAfterLast('.', "").takeIf { rawName.contains('.') && it.length in 1..6 }.orEmpty()
+        val finalExt = existingExt.ifBlank { extFromMime }.lowercase()
+        val rawBase = if (rawName.contains('.')) rawName.substringBeforeLast('.') else rawName
+        val cleanBase = rawBase
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .take(48)
+            .trim('_', '.')
+            .ifBlank { "Vault_File" }
+        val candidateName = if (finalExt.isNotBlank()) "$cleanBase.$finalExt" else cleanBase
+        var dest = File(dir, candidateName)
+        if (dest.exists()) {
+            val stamp = System.currentTimeMillis() % 100000
+            dest = File(
+                dir,
+                if (finalExt.isNotBlank()) "${cleanBase}_$stamp.$finalExt" else "${cleanBase}_$stamp"
+            )
+        }
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            FileOutputStream(dest).use { output ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+            }
+        } ?: error("Không thể đọc tệp đã chọn")
+        if (dest.length() <= 0L) {
+            dest.delete()
+            error("Tệp đã chọn trống")
+        }
+        VaultMediaItem(
+            file = dest,
+            name = dest.name,
+            kind = classifyFile(dest.name),
+            sizeBytes = dest.length(),
+            modifiedMs = dest.lastModified()
+        )
+    }
+
+    fun decodeSampledBitmap(file: File, maxDim: Int = 2400): Bitmap? {
+        return runCatching {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val w = bounds.outWidth
+            val h = bounds.outHeight
+            if (w <= 0 || h <= 0) return null
+            var sample = 1
+            while ((w / sample) > maxDim || (h / sample) > maxDim) {
+                sample *= 2
+            }
+            val opts = BitmapFactory.Options().apply { inSampleSize = sample }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }.getOrNull()
+    }
+
+    fun readTextPreview(file: File, maxBytes: Int = 180_000): String {
+        return runCatching {
+            val len = file.length().coerceAtMost(maxBytes.toLong()).toInt()
+            val buf = ByteArray(len)
+            FileInputStream(file).use { inp ->
+                var offset = 0
+                while (offset < len) {
+                    val r = inp.read(buf, offset, len - offset)
+                    if (r <= 0) break
+                    offset += r
+                }
+                val text = String(buf, 0, offset, Charsets.UTF_8)
+                if (file.length() > maxBytes) "$text\n\n... (Đã rút gọn hiển thị ${maxBytes / 1000} KB đầu tiên)" else text
+            }
+        }.getOrDefault("Không thể đọc nội dung văn bản của tệp này.")
+    }
+
+    fun listZipEntries(file: File, limit: Int = 200): List<String> {
+        return runCatching {
+            val out = mutableListOf<String>()
+            java.util.zip.ZipInputStream(FileInputStream(file)).use { zis ->
+                while (out.size < limit) {
+                    val entry = zis.nextEntry ?: break
+                    val sizeKb = if (entry.size > 0) " (${entry.size / 1024} KB)" else ""
+                    out.add((if (entry.isDirectory) "📁 " else "📄 ") + entry.name + sizeKb)
+                    zis.closeEntry()
+                }
+            }
+            out
+        }.getOrDefault(emptyList())
+    }
+
+    fun openItemExternally(context: Context, item: VaultMediaItem): Boolean {
+        return runCatching {
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", item.file)
+            val mime = guessMimeType(item.name, "application/octet-stream")
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, mime)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(Intent.createChooser(intent, "Mở tệp với..."))
+            true
+        }.getOrDefault(false)
     }
 
     fun saveSnapshotToVault(context: Context, pngBytes: ByteArray): File {
@@ -858,32 +991,49 @@ object PrivateVaultManager {
 
     fun exportToDownloads(context: Context, item: VaultMediaItem): Boolean {
         return runCatching {
-            val mime = guessMimeType(item.name, if (item.isVideo) "video/mp4" else "image/png")
-            val collection = if (item.isVideo) {
-                MediaStore.Video.Media.EXTERNAL_CONTENT_URI
-            } else {
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+            val fallbackMime = when (item.kind) {
+                VaultFileKind.VIDEO -> "video/mp4"
+                VaultFileKind.IMAGE -> "image/png"
+                VaultFileKind.PDF -> "application/pdf"
+                VaultFileKind.AUDIO -> "audio/mpeg"
+                VaultFileKind.TEXT -> "text/plain"
+                VaultFileKind.ARCHIVE -> "application/zip"
+                VaultFileKind.OTHER -> "application/octet-stream"
             }
-            val values = ContentValues().apply {
-                put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
-                put(MediaStore.MediaColumns.MIME_TYPE, mime)
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val rel = if (item.isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_PICTURES
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$rel/XBrowserTurbo")
+            val mime = guessMimeType(item.name, fallbackMime)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val (collection, relDir) = when (item.kind) {
+                    VaultFileKind.VIDEO -> MediaStore.Video.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_MOVIES
+                    VaultFileKind.IMAGE -> MediaStore.Images.Media.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_PICTURES
+                    else -> MediaStore.Downloads.EXTERNAL_CONTENT_URI to Environment.DIRECTORY_DOWNLOADS
+                }
+                val values = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, item.name)
+                    put(MediaStore.MediaColumns.MIME_TYPE, mime)
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "$relDir/XBrowserTurbo")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
-            }
-            val resolver = context.contentResolver
-            val uri = resolver.insert(collection, values) ?: return false
-            resolver.openOutputStream(uri)?.use { out ->
-                item.file.inputStream().use { inp -> inp.copyTo(out) }
-            }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val uri = resolver.insert(collection, values) ?: return false
+                resolver.openOutputStream(uri)?.use { out ->
+                    item.file.inputStream().use { inp -> inp.copyTo(out) }
+                }
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
                 resolver.update(uri, values, null, null)
+                true
+            } else {
+                @Suppress("DEPRECATION")
+                val outDir = File(
+                    Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+                    "XBrowserTurbo"
+                ).apply { mkdirs() }
+                val dest = File(outDir, item.name)
+                item.file.inputStream().use { inp ->
+                    FileOutputStream(dest).use { out -> inp.copyTo(out) }
+                }
+                true
             }
-            true
         }.getOrDefault(false)
     }
 

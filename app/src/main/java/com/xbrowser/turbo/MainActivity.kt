@@ -163,7 +163,7 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.math.abs
 
-private object CinemaColors {
+internal object CinemaColors {
     var BgAmoled by mutableStateOf(Color(0xFF05060A))
     var Surface by mutableStateOf(Color(0xFF0E121D))
     var SurfaceHigh by mutableStateOf(Color(0xFF161D2E))
@@ -476,6 +476,14 @@ class MainActivity : ComponentActivity() {
     ) { uri ->
         if (uri != null) {
             restoreGoogleSyncFromUri(uri)
+        }
+    }
+
+    private val vaultImportLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments()
+    ) { uris ->
+        if (!uris.isNullOrEmpty()) {
+            importFilesIntoVault(uris)
         }
     }
 
@@ -2796,6 +2804,33 @@ class MainActivity : ComponentActivity() {
         vaultItems.addAll(PrivateVaultManager.listItems(this))
     }
 
+    private fun importFilesIntoVault(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        showTransientStatus("📥 Đang nhập ${uris.size} tệp vào Kho Ẩn...")
+        lifecycleScope.launch {
+            var imported = 0
+            var firstItem: VaultMediaItem? = null
+            for (uri in uris) {
+                runCatching {
+                    val name = queryFileDisplayName(uri)
+                    PrivateVaultManager.importUriToVault(this@MainActivity, uri, name)
+                }.onSuccess { item ->
+                    imported++
+                    if (firstItem == null) firstItem = item
+                }
+            }
+            refreshVaultItems()
+            if (imported > 0) {
+                showTransientStatus("✅ Đã thêm $imported tệp vào Kho Ẩn (.nomedia)")
+                if (imported == 1 && firstItem != null) {
+                    activeVaultPreview = firstItem
+                }
+            } else {
+                showTransientStatus("⚠️ Không thể nhập tệp đã chọn vào Kho Ẩn")
+            }
+        }
+    }
+
     private fun prewarmDnsHost(url: String) {
         val provider = dnsBoostProvider
         if (provider == DnsBoostProvider.OFF) return
@@ -3490,11 +3525,25 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Offline Private Vault Player / Image Viewer
+            // Offline Private Vault Viewer (PDF, Images, Videos, Audio, Text/HTML, ZIP & Any File)
             val previewItem = activeVaultPreview
             if (previewItem != null) {
-                VaultMediaPlayerOverlay(
+                VaultFileViewerOverlay(
                     item = previewItem,
+                    onExport = { target ->
+                        val ok = PrivateVaultManager.exportToDownloads(this@MainActivity, target)
+                        showTransientStatus(
+                            if (ok) "📤 Đã xuất ${target.name} ra Thư viện / Download/XBrowserTurbo"
+                            else "⚠️ Không thể xuất tệp"
+                        )
+                    },
+                    onOpenExternal = { target ->
+                        val ok = PrivateVaultManager.openItemExternally(this@MainActivity, target)
+                        if (!ok) showTransientStatus("⚠️ Không tìm thấy ứng dụng hỗ trợ mở tệp này")
+                    },
+                    onCopyText = { text ->
+                        copyTextToClipboard(text)
+                    },
                     onClose = { activeVaultPreview = null }
                 )
             }
@@ -6085,7 +6134,7 @@ class MainActivity : ComponentActivity() {
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "📁 Mở Kho Video & Ảnh Ẩn (${vaultItems.size} tệp)",
+                            text = "📁 Mở Kho Ẩn Tích Hợp (${vaultItems.size} tệp)",
                             color = CinemaColors.Emerald,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
@@ -7213,7 +7262,7 @@ class MainActivity : ComponentActivity() {
         onDismiss: () -> Unit,
         onPreviewItem: (VaultMediaItem) -> Unit
     ) {
-        var vaultFilter by androidx.compose.runtime.remember { mutableIntStateOf(0) } // 0=all, 1=video, 2=image
+        var vaultFilter by androidx.compose.runtime.remember { mutableIntStateOf(0) } // 0=all, 1=pdf, 2=image, 3=video, 4=file
         var pinInput by androidx.compose.runtime.remember { mutableStateOf("") }
         var showPinSetup by androidx.compose.runtime.remember { mutableStateOf(false) }
         var newPinText by androidx.compose.runtime.remember { mutableStateOf("") }
@@ -7223,8 +7272,10 @@ class MainActivity : ComponentActivity() {
         val savedPin = PrivateVaultManager.getVaultPin(this@MainActivity)
         val filteredVault = vaultItems.filter {
             when (vaultFilter) {
-                1 -> it.isVideo
-                2 -> !it.isVideo
+                1 -> it.kind == VaultFileKind.PDF
+                2 -> it.kind == VaultFileKind.IMAGE
+                3 -> it.kind == VaultFileKind.VIDEO
+                4 -> it.kind == VaultFileKind.TEXT || it.kind == VaultFileKind.AUDIO || it.kind == VaultFileKind.ARCHIVE || it.kind == VaultFileKind.OTHER
                 else -> true
             }
         }
@@ -7254,13 +7305,13 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Column {
                         Text(
-                            text = "📁 Kho Video & Ảnh Ẩn (${vaultItems.size} • ${formatByteSize(totalSize)})",
+                            text = "📁 Kho Ẩn Tích Hợp (${vaultItems.size} • ${formatByteSize(totalSize)})",
                             color = CinemaColors.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Lưu kín trong app (.nomedia) — Ẩn hoàn toàn khỏi Thư viện máy",
+                            text = "Mở trực tiếp PDF, Ảnh, Video, Tài liệu & File kín (.nomedia)",
                             color = CinemaColors.TextSecondary,
                             fontSize = 11.sp
                         )
@@ -7359,37 +7410,71 @@ class MainActivity : ComponentActivity() {
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            listOf(0 to "Tất cả", 1 to "🎬 Video", 2 to "🖼 Ảnh").forEach { (idx, label) ->
-                                val active = vaultFilter == idx
-                                Text(
-                                    text = label,
-                                    color = if (active) CinemaColors.Cyan else CinemaColors.TextSecondary,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .background(if (active) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
-                                        .border(1.dp, if (active) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(9.dp))
-                                        .clickable { vaultFilter = idx }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                )
-                            }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.18f))
+                                .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
+                                .clickable {
+                                    vaultImportLauncher.launch(arrayOf("*/*"))
+                                }
+                                .padding(vertical = 8.dp, horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "➕ Thêm PDF / Ảnh / File / Video",
+                                color = CinemaColors.Emerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
                         }
                         Text(
-                            text = if (savedPin.isEmpty()) "🔑 Đặt PIN" else "🔓 Đổi/Gỡ PIN",
+                            text = if (savedPin.isEmpty()) "🔑 Đặt PIN" else "🔓 Đổi PIN",
                             color = CinemaColors.Gold,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(9.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(CinemaColors.Gold.copy(alpha = 0.14f))
+                                .border(1.dp, CinemaColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                                 .clickable { showPinSetup = !showPinSetup }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
                         )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        listOf(
+                            0 to "Tất cả",
+                            1 to "📄 PDF",
+                            2 to "🖼 Ảnh",
+                            3 to "🎬 Video",
+                            4 to "📁 File"
+                        ).forEach { (idx, label) ->
+                            val active = vaultFilter == idx
+                            Text(
+                                text = label,
+                                color = if (active) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(if (active) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
+                                    .border(1.dp, if (active) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(9.dp))
+                                    .clickable { vaultFilter = idx }
+                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                            )
+                        }
                     }
 
                     if (showPinSetup) {
@@ -7512,7 +7597,7 @@ class MainActivity : ComponentActivity() {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Không có tệp nào trong mục này.\nDùng nút \"⬇️ Kho Ẩn\" hoặc \"📸 Chụp\" khi xem video để lưu kín tại đây.",
+                                text = "Không có tệp nào trong mục này.\nBấm \"➕ Thêm PDF / Ảnh / File / Video\" hoặc tải từ web vào Kho Ẩn để xem trực tiếp tại đây.",
                                 color = CinemaColors.TextSecondary,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
@@ -7539,7 +7624,7 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     Text(
-                                        text = if (item.isVideo) "🎬" else "🖼",
+                                        text = item.kind.icon,
                                         fontSize = 18.sp
                                     )
                                     Column(modifier = Modifier.weight(1f)) {
@@ -7552,7 +7637,7 @@ class MainActivity : ComponentActivity() {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${if (item.isVideo) "Video" else "Ảnh"} • ${formatByteSize(item.sizeBytes)}",
+                                            text = "${item.kind.label} • ${formatByteSize(item.sizeBytes)}",
                                             color = CinemaColors.TextMuted,
                                             fontSize = 10.sp
                                         )
@@ -7581,7 +7666,7 @@ class MainActivity : ComponentActivity() {
                                             .clickable {
                                                 val ok = PrivateVaultManager.exportToDownloads(this@MainActivity, item)
                                                 showTransientStatus(
-                                                    if (ok) "Đã xuất ra Thư viện máy (Movies/Pictures/XBrowserTurbo)"
+                                                    if (ok) "Đã xuất ra Thư viện / Download/XBrowserTurbo"
                                                     else "Không thể xuất tệp"
                                                 )
                                             }

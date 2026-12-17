@@ -1,9 +1,10 @@
-# XBrowser Turbo v4.6.0
+# XBrowser Turbo v4.7.0
 
 Trình duyệt web Android toàn diện (Kotlin + Jetpack Compose) sẵn sàng thay thế trình duyệt mặc định trên điện thoại — kết hợp đầy đủ tính năng duyệt web hằng ngày (**Đồng Bộ Tài Khoản Google**, **Trình duyệt mặc định hệ thống**, **Dùng chung Add-on Google Chrome**, **Truy cập Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex / VNI**, **Đo Tốc Độ Mạng**, **Chặn Quảng Cáo YouTube**, **Dấu trang / Lịch sử / Quản lý tải xuống**, **Gợi ý tìm kiếm Google trực tiếp**, **Tab Thường & Tab Ẩn Danh**, **Khôi phục phiên Tab**, **Tìm kiếm giọng nói**) cùng lõi **Siêu Phân Luồng 32/64/128 luồng**, **Kho Ẩn PIN 4 số** và trình phát video đa nền tảng.
 
 ## Tính năng chính
 
+- **Kho Ẩn Tích Hợp Đa Định Dạng (PDF, Ảnh, File, Video, Âm Thanh & File Nén)**: Bảo vệ bằng mã PIN 4 số & `.nomedia`, cho phép thêm trực tiếp nhiều tệp từ máy (`➕ Thêm PDF / Ảnh / File / Video`), lọc theo `PDF / Ảnh / Video / File` và mở trực tiếp bên trong app: **trình đọc PDF gốc** (`PdfRenderer`, thu phóng 2 ngón 5x, chuyển trang), **trình xem Ảnh** (zoom 6x, xoay 90°, lật gương), **trình phát Video** (-10s/+10s, tốc độ 2x, lặp), **trình phát Âm thanh**, **trình đọc Tài liệu/Code/JSON/HTML**, **xem danh sách file nén `.zip`** và mở ngoài/xuất Download cho mọi định dạng.
 - **Gọi Nhanh AI Gemini Khi Đăng Nhập Google (`✨ Gemini AI`)**: Khi đã đăng nhập Tài khoản Google, nút **`✨ Gemini`** tự động xuất hiện ngay trên thanh địa chỉ và Trang chủ (hỗ trợ gọi bằng giọng nói `"Hỏi Gemini ..."` / `"Mở Gemini"`). Mở ngăn trượt Gemini Kính Lỏng dùng chung phiên Google (không thoát trang hiện tại, giữ nguyên cuộc trò chuyện), hỗ trợ 1 chạm **`📄 Tóm tắt trang này`**, **`🌐 Dịch & Giải thích`**, **`🎤 Hỏi giọng nói`** và mở toàn tab.
 - **Đồng Bộ Tài Khoản Google (`☁️ Google Account Sync`)**: Đăng nhập Tài khoản Google mượt mà (tự gỡ dấu hiệu WebView `; wv` chống lỗi `403 disallowed_useragent`), tự nhận diện tên/email & giữ phiên đăng nhập trên YouTube/Gmail/Drive/Chrome Web Store; liên kết & đồng bộ Dấu trang, Lối tắt, Lịch sử, Add-on Chrome và Giao diện Kính Lỏng trực tiếp qua **Google Drive** (SAF persistable URI), hỗ trợ **Tự động đồng bộ**, **Nhập Dấu trang Chrome (`bookmarks.html`)** và mở nhanh Mật khẩu Google / Google Drive / Hoạt động Google.
 
