@@ -2268,4 +2268,220 @@ object AdBlockEngine {
             return true;
         })();
     """.trimIndent()
+
+    fun isYouTubeHost(url: String): Boolean {
+        val host = runCatching { Uri.parse(url).host?.lowercase() }.getOrNull().orEmpty()
+        return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+    }
+
+    fun isYouTubeAdRequest(url: String): Boolean {
+        if (url.isBlank() || url.startsWith("data:") || url.startsWith("about:") || url.startsWith("blob:")) {
+            return false
+        }
+        val lower = url.lowercase()
+        // Never block normal YouTube video/audio playback segments unless explicitly flagged as adformat/oad
+        if (lower.contains("googlevideo.com/videoplayback")) {
+            return lower.contains("&oad=") || lower.contains("?oad=") || lower.contains("&adformat=") || lower.contains("?adformat=")
+        }
+        if (lower.contains("youtube.com/api/stats/ads") ||
+            lower.contains("youtube.com/pagead/") ||
+            lower.contains("youtube.com/ptracking") ||
+            lower.contains("youtube.com/get_midroll_info") ||
+            lower.contains("youtube.com/youtubei/v1/player/ad_break") ||
+            lower.contains("youtube.com/api/stats/qoe?adformat=") ||
+            lower.contains("youtube.com/api/stats/qoe&adformat=")
+        ) {
+            return true
+        }
+        return lower.contains("googleads.g.doubleclick.net") ||
+            lower.contains("static.doubleclick.net") ||
+            lower.contains("pagead2.googlesyndication.com") ||
+            lower.contains("tpc.googlesyndication.com") ||
+            lower.contains("www.googleadservices.com")
+    }
+
+    // 100% CSP TrustedHTML compliant (ZERO innerHTML) multi-layer YouTube AdBlocker:
+    // 1) Strips adPlacements/playerAds/adSlots from ytInitialPlayerResponse & youtubei/v1/player fetch JSON
+    // 2) Cosmetic CSS hides promoted/banner/companion/overlay ads & enforcement popups
+    // 3) Instant mute + fast-forward + auto-skip fallback if any video ad slips through
+    fun buildYouTubeAdBlockScript(enabled: Boolean): String {
+        val enabledFlag = if (enabled) "true" else "false"
+        return """
+            (function() {
+                try {
+                    var host = (location.hostname || '').toLowerCase();
+                    if (!(host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtu.be')) return;
+
+                    window.__xbYtAdBlock = $enabledFlag;
+                    var existingStyle = document.getElementById('__xb_yt_adblock_css');
+
+                    if (!window.__xbYtAdBlock) {
+                        if (existingStyle) existingStyle.remove();
+                        if (window.__xbYtAdTimer) {
+                            clearInterval(window.__xbYtAdTimer);
+                            window.__xbYtAdTimer = null;
+                        }
+                        return;
+                    }
+
+                    // 1. Cosmetic CSS filter (TrustedHTML-safe textContent)
+                    if (!existingStyle) {
+                        var st = document.createElement('style');
+                        st.id = '__xb_yt_adblock_css';
+                        st.textContent = [
+                            'ytm-promoted-sparkles-web-renderer, ytm-promoted-video-renderer,',
+                            'ytd-ad-slot-renderer, ytd-promoted-sparkles-web-renderer, ytd-display-ad-renderer,',
+                            'ytd-banner-promo-renderer, ytd-in-feed-ad-layout-renderer, ytd-companion-slot-renderer,',
+                            'ad-slot-renderer, ytm-companion-ad-renderer, ytm-statement-banner-renderer,',
+                            'ytm-mealbar-promo-renderer, ytm-app-banner, #player-ads, .video-ads,',
+                            '.ytp-ad-overlay-container, .ytp-ad-text-overlay, .ytp-ad-image-overlay,',
+                            'ytd-enforcement-message-view-model, tp-yt-paper-dialog:has(ytd-enforcement-message-view-model)',
+                            '{ display: none !important; visibility: hidden !important; pointer-events: none !important; }'
+                        ].join(' ');
+                        (document.head || document.documentElement).appendChild(st);
+                    }
+
+                    // 2. Strip initial player ad payloads
+                    function stripAdFields(obj) {
+                        if (!obj || typeof obj !== 'object') return obj;
+                        try {
+                            if (Array.isArray(obj.adPlacements)) obj.adPlacements = [];
+                            if (Array.isArray(obj.playerAds)) obj.playerAds = [];
+                            if (Array.isArray(obj.adSlots)) obj.adSlots = [];
+                            if (obj.adBreakHeartbeatParams) delete obj.adBreakHeartbeatParams;
+                        } catch (e) {}
+                        return obj;
+                    }
+                    if (window.ytInitialPlayerResponse) {
+                        stripAdFields(window.ytInitialPlayerResponse);
+                    }
+
+                    // 3. Wrap fetch for /youtubei/v1/player & /youtubei/v1/next JSON ad stripping
+                    if (!window.__xbYtFetchHooked && typeof window.fetch === 'function') {
+                        window.__xbYtFetchHooked = true;
+                        var origFetch = window.fetch.bind(window);
+                        window.fetch = function(input, init) {
+                            var urlStr = '';
+                            try {
+                                urlStr = (typeof input === 'string') ? input : (input && input.url ? input.url : '');
+                            } catch (e) {}
+                            if (!window.__xbYtAdBlock || !urlStr) {
+                                return origFetch(input, init);
+                            }
+                            if (urlStr.indexOf('/youtubei/v1/player/ad_break') !== -1 ||
+                                urlStr.indexOf('/api/stats/ads') !== -1 ||
+                                urlStr.indexOf('/pagead/') !== -1) {
+                                return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+                            }
+                            if (urlStr.indexOf('/youtubei/v1/player') !== -1) {
+                                return origFetch(input, init).then(function(resp) {
+                                    try {
+                                        if (!resp || !resp.ok) return resp;
+                                        var cloned = resp.clone();
+                                        return cloned.text().then(function(txt) {
+                                            try {
+                                                if (txt.indexOf('adPlacements') === -1 && txt.indexOf('playerAds') === -1 && txt.indexOf('adSlots') === -1) {
+                                                    return resp;
+                                                }
+                                                var parsed = JSON.parse(txt);
+                                                stripAdFields(parsed);
+                                                var headers = new Headers(resp.headers);
+                                                headers.delete('content-length');
+                                                return new Response(JSON.stringify(parsed), {
+                                                    status: resp.status,
+                                                    statusText: resp.statusText,
+                                                    headers: headers
+                                                });
+                                            } catch (e) {
+                                                return resp;
+                                            }
+                                        }).catch(function() { return resp; });
+                                    } catch (e) {
+                                        return resp;
+                                    }
+                                });
+                            }
+                            return origFetch(input, init);
+                        };
+                    }
+
+                    // 4. Real-time ad fast-forward & auto-skip watcher
+                    if (!window.__xbYtAdTimer) {
+                        window.__xbYtAdTimer = setInterval(function() {
+                            if (!window.__xbYtAdBlock) return;
+                            try {
+                                var skipBtns = document.querySelectorAll(
+                                    '.ytp-skip-ad-button, .ytp-ad-skip-button, .ytp-ad-skip-button-modern, ' +
+                                    '.ytp-ad-overlay-close-button, button[class*="skip-ad"], button[id*="skip-button"]'
+                                );
+                                skipBtns.forEach(function(btn) {
+                                    if (btn && typeof btn.click === 'function' && btn.offsetParent !== null) {
+                                        btn.click();
+                                    }
+                                });
+
+                                var adPlayer = document.querySelector('.html5-video-player.ad-showing, .html5-video-player.ad-interrupting');
+                                var mainVid = document.querySelector('#movie_player video, .html5-video-player video, video.html5-main-video');
+                                if (adPlayer && mainVid) {
+                                    if (!mainVid.__xbYtAdHandling) {
+                                        mainVid.__xbYtAdHandling = true;
+                                        mainVid.__xbPrevMuted = !!mainVid.muted;
+                                        mainVid.__xbPrevRate = mainVid.playbackRate || 1.0;
+                                    }
+                                    mainVid.muted = true;
+                                    if (isFinite(mainVid.duration) && mainVid.duration > 0.2) {
+                                        mainVid.currentTime = Math.max(mainVid.currentTime, mainVid.duration - 0.08);
+                                    }
+                                    try { mainVid.playbackRate = 16; } catch (e) {}
+                                } else if (mainVid && mainVid.__xbYtAdHandling) {
+                                    mainVid.__xbYtAdHandling = false;
+                                    mainVid.muted = !!mainVid.__xbPrevMuted;
+                                    try { mainVid.playbackRate = mainVid.__xbPrevRate || 1.0; } catch (e) {}
+                                }
+                            } catch (e) {}
+                        }, 250);
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+    }
+
+    /**
+     * Tối ưu viewport khi truy cập trang máy tính (Desktop Site Mode).
+     * 100% TrustedHTML-safe (chỉ dùng DOM createElement / setAttribute).
+     */
+    fun buildDesktopViewportJs(enabled: Boolean): String {
+        val flag = if (enabled) "true" else "false"
+        return """
+            (function() {
+                try {
+                    var head = document.head || document.documentElement;
+                    if (!head) return;
+                    var vp = document.querySelector('meta[name="viewport"]');
+                    if ($flag) {
+                        if (!vp) {
+                            vp = document.createElement('meta');
+                            vp.setAttribute('name', 'viewport');
+                            head.appendChild(vp);
+                        }
+                        if (!vp.hasAttribute('data-xb-orig-vp')) {
+                            vp.setAttribute('data-xb-orig-vp', vp.getAttribute('content') || '');
+                        }
+                        vp.setAttribute('content', 'width=1280, initial-scale=0.35, minimum-scale=0.25, maximum-scale=5.0, user-scalable=yes');
+                        if (document.documentElement) {
+                            document.documentElement.setAttribute('data-xb-desktop', '1');
+                        }
+                    } else if (vp && vp.hasAttribute('data-xb-orig-vp')) {
+                        var orig = vp.getAttribute('data-xb-orig-vp');
+                        if (orig) vp.setAttribute('content', orig);
+                        else vp.setAttribute('content', 'width=device-width, initial-scale=1.0');
+                        vp.removeAttribute('data-xb-orig-vp');
+                        if (document.documentElement) {
+                            document.documentElement.removeAttribute('data-xb-desktop');
+                        }
+                    }
+                } catch (e) {}
+            })();
+        """.trimIndent()
+    }
 }

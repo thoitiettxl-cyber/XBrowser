@@ -1,6 +1,7 @@
 package com.xbrowser.turbo
 
 import android.content.Context
+import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -153,6 +154,13 @@ object ChromeAddonManager {
         runCatching { File(addonsRootDir(context), addonId).deleteRecursively() }
     }
 
+    fun isChromeWebStoreUrl(rawUrl: String?): Boolean {
+        if (rawUrl.isNullOrBlank()) return false
+        val low = rawUrl.lowercase()
+        return low.contains("chromewebstore.google.com") ||
+            (low.contains("chrome.google.com") && low.contains("/webstore"))
+    }
+
     fun extractChromeExtensionId(rawInput: String): String? {
         val trimmed = rawInput.trim()
         val pureIdRegex = Regex("^[a-p]{32}$")
@@ -206,6 +214,114 @@ object ChromeAddonManager {
         }
 
         error("Tệp không phải gói Chrome Add-on (.crx/.zip) hoặc UserScript hợp lệ")
+    }
+
+    suspend fun installFromLocalUri(
+        context: Context,
+        uri: Uri,
+        displayName: String?
+    ): InstalledChromeAddon = withContext(Dispatchers.IO) {
+        val bytes = context.contentResolver.openInputStream(uri)?.use { stream ->
+            val data = stream.readBytes()
+            if (data.size > MAX_CRX_BYTES) error("Gói tiện ích vượt quá giới hạn 25 MB")
+            data
+        } ?: error("Không thể đọc tệp đã chọn")
+
+        val safeName = displayName?.trim().orEmpty()
+        val zipStart = findZipHeaderOffset(bytes)
+        if (zipStart >= 0) {
+            val stem = safeName.substringBeforeLast('.').replace(Regex("[^a-zA-Z0-9_-]"), "")
+            val id = if (stem.length == 32 && Regex("^[a-p]{32}$").matches(stem.lowercase())) {
+                stem.lowercase()
+            } else {
+                "local_${System.currentTimeMillis()}"
+            }
+            return@withContext installCrxOrZipBytes(context, id, bytes)
+        }
+
+        val text = bytes.toString(Charsets.UTF_8)
+        if (text.contains("==UserScript==") || safeName.endsWith(".js", ignoreCase = true)) {
+            return@withContext installUserScript(context, safeName.ifBlank { uri.toString() }, text)
+        }
+
+        error("Tệp không phải gói Add-on Chrome (.crx/.zip) hoặc .user.js hợp lệ")
+    }
+
+    fun exportAddonsBundleJson(context: Context): String {
+        val all = listAddons(context)
+        val root = JSONObject()
+        root.put("format", "xbrowser_chrome_addons_v1")
+        val chromeIds = JSONArray()
+        all.filter { !it.isBuiltIn && Regex("^[a-p]{32}$").matches(it.id) }.forEach { addon ->
+            chromeIds.put(JSONObject().apply {
+                put("id", addon.id)
+                put("name", addon.name)
+                put("enabled", addon.enabled)
+            })
+        }
+        val builtIns = JSONObject()
+        all.filter { it.isBuiltIn }.forEach { addon ->
+            builtIns.put(addon.id, addon.enabled)
+        }
+        root.put("chrome_extensions", chromeIds)
+        root.put("builtin_states", builtIns)
+        return root.toString()
+    }
+
+    suspend fun importAddonsBundle(
+        context: Context,
+        rawText: String,
+        userAgent: String
+    ): Pair<Int, Int> = withContext(Dispatchers.IO) {
+        val trimmed = rawText.trim()
+        if (trimmed.isBlank()) error("Clipboard trống — hãy sao chép mã đồng bộ hoặc danh sách ID/link Chrome Add-on trước")
+
+        var installedCount = 0
+        var failedCount = 0
+
+        if (trimmed.startsWith("{")) {
+            val root = runCatching { JSONObject(trimmed) }.getOrNull()
+            if (root != null) {
+                val builtIns = root.optJSONObject("builtin_states")
+                if (builtIns != null) {
+                    val keys = builtIns.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        if (k.startsWith("builtin_")) {
+                            toggleAddon(context, k, builtIns.optBoolean(k, true))
+                        }
+                    }
+                }
+                val exts = root.optJSONArray("chrome_extensions")
+                if (exts != null) {
+                    for (i in 0 until exts.length()) {
+                        val obj = exts.optJSONObject(i) ?: continue
+                        val id = obj.optString("id").trim()
+                        val wantEnabled = obj.optBoolean("enabled", true)
+                        if (id.isNotBlank()) {
+                            runCatching {
+                                val addon = installFromInput(context, id, userAgent)
+                                if (!wantEnabled) toggleAddon(context, addon.id, false)
+                                installedCount++
+                            }.onFailure { failedCount++ }
+                        }
+                    }
+                }
+                return@withContext installedCount to failedCount
+            }
+        }
+
+        // Fallback: parse multiple Chrome Web Store URLs or 32-char IDs separated by whitespace/newlines/commas
+        val tokens = trimmed.split(Regex("[\\s,;]+")).map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        val idsOrUrls = tokens.filter { extractChromeExtensionId(it) != null || it.endsWith(".crx", true) || it.endsWith(".user.js", true) }
+        if (idsOrUrls.isEmpty()) error("Không tìm thấy ID Chrome Add-on (32 ký tự) hoặc mã đồng bộ hợp lệ")
+        for (item in idsOrUrls.take(12)) {
+            runCatching {
+                installFromInput(context, item, userAgent)
+                installedCount++
+            }.onFailure { failedCount++ }
+        }
+        installedCount to failedCount
     }
 
     private fun downloadBytesWithRedirects(rawUrl: String, userAgent: String): ByteArray {
@@ -551,41 +667,96 @@ object ChromeAddonManager {
             """
             (function() {
                 try {
-                    // 1. Google Chrome Extension & UserScript API Polyfill
+                    // 1. Google Chrome Extension & UserScript API Polyfill (Dùng chung Add-on mọi tab)
                     if (!window.chrome) window.chrome = {};
                     if (!window.chrome.runtime) {
                         window.chrome.runtime = {
                             id: 'xbrowser-crx-runtime',
                             getURL: function(p) { return p || ''; },
+                            getManifest: function() { return { manifest_version: 3, name: 'XBrowser Chrome Runtime', version: '4.4.0' }; },
                             onMessage: { addListener: function() {}, removeListener: function() {} },
                             sendMessage: function(msg, cb) { if (typeof cb === 'function') try { cb({}); } catch(e) {} }
                         };
                     }
+                    if (!window.chrome.i18n) {
+                        window.chrome.i18n = {
+                            getMessage: function(name) { return name || ''; },
+                            getUILanguage: function() { return navigator.language || 'vi'; }
+                        };
+                    }
+                    if (!window.chrome.tabs) {
+                        window.chrome.tabs = {
+                            query: function(q, cb) {
+                                var cur = [{ id: 1, active: true, url: location.href, title: document.title || '' }];
+                                if (typeof cb === 'function') try { cb(cur); } catch(e) {}
+                                return Promise.resolve(cur);
+                            }
+                        };
+                    }
                     if (!window.chrome.storage) {
-                        window.chrome.storage = {
-                            local: {
+                        var mkStorageArea = function(prefix) {
+                            return {
                                 get: function(keys, cb) {
                                     var out = {};
                                     try {
-                                        var arr = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}));
-                                        arr.forEach(function(k) {
-                                            var v = localStorage.getItem('__xb_crx_' + k);
-                                            if (v !== null) out[k] = JSON.parse(v);
-                                        });
+                                        if (keys === null || keys === undefined) {
+                                            for (var si = 0; si < localStorage.length; si++) {
+                                                var sk = localStorage.key(si);
+                                                if (sk && sk.indexOf(prefix) === 0) {
+                                                    out[sk.slice(prefix.length)] = JSON.parse(localStorage.getItem(sk));
+                                                }
+                                            }
+                                        } else {
+                                            var arr = Array.isArray(keys) ? keys : (typeof keys === 'string' ? [keys] : Object.keys(keys || {}));
+                                            arr.forEach(function(k) {
+                                                var v = localStorage.getItem(prefix + k);
+                                                if (v !== null) out[k] = JSON.parse(v);
+                                                else if (keys && typeof keys === 'object' && !Array.isArray(keys) && keys.hasOwnProperty(k)) out[k] = keys[k];
+                                            });
+                                        }
                                     } catch (e) {}
                                     if (typeof cb === 'function') cb(out);
+                                    return Promise.resolve(out);
                                 },
                                 set: function(items, cb) {
                                     try {
                                         Object.keys(items || {}).forEach(function(k) {
-                                            localStorage.setItem('__xb_crx_' + k, JSON.stringify(items[k]));
+                                            localStorage.setItem(prefix + k, JSON.stringify(items[k]));
                                         });
                                     } catch (e) {}
                                     if (typeof cb === 'function') cb();
+                                    return Promise.resolve();
+                                },
+                                remove: function(keys, cb) {
+                                    try {
+                                        var arr = Array.isArray(keys) ? keys : [keys];
+                                        arr.forEach(function(k) { localStorage.removeItem(prefix + k); });
+                                    } catch (e) {}
+                                    if (typeof cb === 'function') cb();
+                                    return Promise.resolve();
+                                },
+                                clear: function(cb) {
+                                    try {
+                                        var toDel = [];
+                                        for (var ci = 0; ci < localStorage.length; ci++) {
+                                            var ck = localStorage.key(ci);
+                                            if (ck && ck.indexOf(prefix) === 0) toDel.push(ck);
+                                        }
+                                        toDel.forEach(function(k) { localStorage.removeItem(k); });
+                                    } catch (e) {}
+                                    if (typeof cb === 'function') cb();
+                                    return Promise.resolve();
                                 }
-                            }
+                            };
+                        };
+                        var sharedArea = mkStorageArea('__xb_crx_');
+                        window.chrome.storage = {
+                            local: sharedArea,
+                            sync: sharedArea,
+                            onChanged: { addListener: function() {}, removeListener: function() {} }
                         };
                     }
+                    if (!window.browser) window.browser = window.chrome;
                     if (!window.GM_addStyle) {
                         window.GM_addStyle = function(css) {
                             var st = document.createElement('style');
@@ -605,6 +776,32 @@ object ChromeAddonManager {
                     if (!window.GM_setValue) {
                         window.GM_setValue = function(k, val) {
                             try { localStorage.setItem('__xb_gm_' + k, JSON.stringify(val)); } catch (e) {}
+                        };
+                    }
+                    if (!window.GM_deleteValue) {
+                        window.GM_deleteValue = function(k) {
+                            try { localStorage.removeItem('__xb_gm_' + k); } catch (e) {}
+                        };
+                    }
+                    if (!window.GM_info) {
+                        window.GM_info = { scriptHandler: 'XBrowser Chrome Runtime', version: '4.4.0' };
+                    }
+                    if (!window.GM_xmlhttpRequest) {
+                        window.GM_xmlhttpRequest = function(details) {
+                            if (!details || !details.url) return;
+                            fetch(details.url, {
+                                method: details.method || 'GET',
+                                headers: details.headers || {},
+                                body: details.data
+                            }).then(function(res) {
+                                return res.text().then(function(txt) {
+                                    if (typeof details.onload === 'function') {
+                                        details.onload({ status: res.status, statusText: res.statusText, responseText: txt, finalUrl: res.url });
+                                    }
+                                });
+                            }).catch(function(err) {
+                                if (typeof details.onerror === 'function') details.onerror(err);
+                            });
                         };
                     }
                     window.unsafeWindow = window;

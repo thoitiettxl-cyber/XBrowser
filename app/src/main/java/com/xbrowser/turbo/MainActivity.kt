@@ -31,6 +31,7 @@ import android.os.Message
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -331,6 +332,9 @@ class MainActivity : ComponentActivity() {
     private var activeTabId by mutableStateOf("")
 
     private var adBlockEnabled by mutableStateOf(true)
+    private var youtubeAdBlockEnabled by mutableStateOf(true)
+    private var desktopModeGlobal by mutableStateOf(false)
+    private var vietnameseImeMode by mutableStateOf(VietnameseImeMode.TELEX)
     private var strictTabLock by mutableStateOf(true)
     private var userAgentProfile by mutableStateOf(UserAgentProfile.ANDROID_MOBILE)
     private var flagSecureEnabled by mutableStateOf(false)
@@ -451,6 +455,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val addonFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            installChromeAddonFromLocalUri(uri)
+        }
+    }
+
     private var blockedAdsCount by mutableIntStateOf(0)
     private var blockedPopupsCount by mutableIntStateOf(0)
 
@@ -464,6 +476,9 @@ class MainActivity : ComponentActivity() {
     private var showStreamSheet by mutableStateOf(false)
     private var showVaultSheet by mutableStateOf(false)
     private var showThemeAddonsSheet by mutableStateOf(false)
+    private var showSpeedTestSheet by mutableStateOf(false)
+    private var speedTestSnapshot by mutableStateOf(SpeedTestSnapshot())
+    private var speedTestJob: Job? = null
     private var appThemePreset by mutableStateOf(AppThemePreset.LIQUID_GLASS_DARK)
     private var bottomAddressBarEnabled by mutableStateOf(false)
     private var floatingVideoPinEnabled by mutableStateOf(true)
@@ -543,6 +558,7 @@ class MainActivity : ComponentActivity() {
         speedDials.clear()
         speedDials.addAll(BrowserDataStore.loadSpeedDials(this))
         refreshInstalledAddons()
+        speedTestSnapshot = NetworkSpeedTester.loadLastResult(this)
         autoUpdateEnabled = AppUpdater.autoCheck(this)
         updateRepoInput = AppUpdater.repo(this)
         refreshVaultItems()
@@ -858,16 +874,92 @@ class MainActivity : ComponentActivity() {
         showTransientStatus("🌐 Đang dịch trang sang Tiếng Việt...")
     }
 
+    private fun isDesktopModeEffective(tab: BrowserTab, targetUrl: String = tab.url): Boolean {
+        return desktopModeGlobal ||
+            tab.isDesktopSite ||
+            userAgentProfile == UserAgentProfile.DESKTOP_PC ||
+            ChromeAddonManager.isChromeWebStoreUrl(targetUrl)
+    }
+
+    private fun resolveUserAgentForTab(tab: BrowserTab, targetUrl: String = tab.url): String {
+        return if (isDesktopModeEffective(tab, targetUrl)) desktopUserAgent else currentUserAgentString()
+    }
+
     private fun toggleDesktopSiteForTab(tab: BrowserTab) {
-        tab.isDesktopSite = !tab.isDesktopSite
+        if (desktopModeGlobal) {
+            desktopModeGlobal = false
+            tab.isDesktopSite = false
+            saveCommercialUiPrefs()
+        } else {
+            tab.isDesktopSite = !tab.isDesktopSite
+        }
+        val desktopNow = isDesktopModeEffective(tab)
         val wv = tab.webView
         if (wv != null) {
-            wv.settings.userAgentString = if (tab.isDesktopSite) desktopUserAgent else currentUserAgentString()
+            wv.settings.userAgentString = resolveUserAgentForTab(tab)
             wv.settings.useWideViewPort = true
             wv.settings.loadWithOverviewMode = true
+            wv.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
             if (!tab.isHomePage) wv.reload()
         }
-        showTransientStatus(if (tab.isDesktopSite) "🖥 Đã bật Giao diện Máy tính (Tab này)" else "📱 Đã quay lại Giao diện Di động")
+        showTransientStatus(if (desktopNow) "🖥 Đã bật Trang Máy Tính (PC)" else "📱 Đã quay lại Giao diện Di động")
+    }
+
+    private fun toggleGlobalDesktopMode(enabled: Boolean) {
+        desktopModeGlobal = enabled
+        saveCommercialUiPrefs()
+        tabs.forEach { tab ->
+            val desktopNow = isDesktopModeEffective(tab)
+            tab.webView?.let { wv ->
+                wv.settings.userAgentString = resolveUserAgentForTab(tab)
+                wv.settings.useWideViewPort = true
+                wv.settings.loadWithOverviewMode = true
+                wv.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
+                if (!tab.isHomePage && tab.id == activeTabId) {
+                    wv.reload()
+                }
+            }
+        }
+        showTransientStatus(if (enabled) "🖥 Đã bật luôn truy cập Trang Máy Tính cho mọi tab" else "📱 Đã tắt Trang Máy Tính mặc định")
+    }
+
+    private fun updateVietnameseImeMode(mode: VietnameseImeMode) {
+        vietnameseImeMode = mode
+        saveCommercialUiPrefs()
+        val script = VietnameseInputEngine.buildScript(mode)
+        tabs.forEach { tab ->
+            if (!tab.isHomePage) {
+                tab.webView?.evaluateJavascript(script, null)
+            }
+        }
+        showTransientStatus("🇻🇳 Bộ gõ Tiếng Việt: ${mode.label}")
+    }
+
+    private fun startNetworkSpeedTest() {
+        speedTestJob?.cancel()
+        speedTestJob = lifecycleScope.launch {
+            runCatching {
+                NetworkSpeedTester.runFullTest(this@MainActivity) { snap ->
+                    runOnUiThread { speedTestSnapshot = snap }
+                }
+            }.onFailure { err ->
+                if (err !is kotlinx.coroutines.CancellationException) {
+                    speedTestSnapshot = speedTestSnapshot.copy(
+                        phase = SpeedTestPhase.IDLE,
+                        progress = 0f,
+                        error = err.message ?: "Lỗi đo tốc độ mạng"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun stopNetworkSpeedTest() {
+        speedTestJob?.cancel()
+        speedTestJob = null
+        if (speedTestSnapshot.phase != SpeedTestPhase.DONE) {
+            speedTestSnapshot = speedTestSnapshot.copy(phase = SpeedTestPhase.IDLE, progress = 0f)
+        }
     }
 
     private fun adjustWebTextZoom(delta: Int) {
@@ -1168,6 +1260,7 @@ class MainActivity : ComponentActivity() {
         if (targetUrl.isEmpty()) return
         tab.url = targetUrl
         val wv = ensureWebView(tab)
+        wv.settings.userAgentString = resolveUserAgentForTab(tab, targetUrl)
         wv.loadUrl(targetUrl)
         syncWebViewVisibility()
     }
@@ -1201,7 +1294,7 @@ class MainActivity : ComponentActivity() {
                 cacheMode = WebSettings.LOAD_DEFAULT
                 textZoom = webTextZoom
                 setGeolocationEnabled(true)
-                userAgentString = if (tab.isDesktopSite) desktopUserAgent else currentUserAgentString()
+                userAgentString = resolveUserAgentForTab(tab)
             }
 
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
@@ -1394,6 +1487,10 @@ class MainActivity : ComponentActivity() {
                     request: WebResourceRequest?
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString() ?: return null
+                    if (youtubeAdBlockEnabled && AdBlockEngine.isYouTubeAdRequest(reqUrl)) {
+                        view?.post { blockedAdsCount++ }
+                        return AdBlockEngine.createEmptyResponse()
+                    }
                     if (adBlockEnabled) {
                         if (AdBlockEngine.isVastOrPrerollRequest(reqUrl)) {
                             view?.post { blockedAdsCount++ }
@@ -1516,6 +1613,15 @@ class MainActivity : ComponentActivity() {
                         AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
                         null
                     )
+                    view?.evaluateJavascript(
+                        AdBlockEngine.buildYouTubeAdBlockScript(youtubeAdBlockEnabled),
+                        null
+                    )
+                    val desktopNow = isDesktopModeEffective(tab, url ?: tab.url)
+                    if (desktopNow) {
+                        view?.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(true), null)
+                    }
+                    view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
                 }
 
                 override fun onPageFinished(view: WebView?, url: String?) {
@@ -1540,6 +1646,13 @@ class MainActivity : ComponentActivity() {
                         AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
                         null
                     )
+                    view?.evaluateJavascript(
+                        AdBlockEngine.buildYouTubeAdBlockScript(youtubeAdBlockEnabled),
+                        null
+                    )
+                    val desktopNow = isDesktopModeEffective(tab, url ?: tab.url)
+                    view?.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
+                    view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
                     if (tab.colorPreset != VideoColorPreset.NATURAL) {
                         view?.evaluateJavascript(AdBlockEngine.buildSetColorPresetJs(tab.colorPreset.code), null)
                     }
@@ -1569,6 +1682,15 @@ class MainActivity : ComponentActivity() {
                             AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
                             null
                         )
+                        view?.evaluateJavascript(
+                            AdBlockEngine.buildYouTubeAdBlockScript(youtubeAdBlockEnabled),
+                            null
+                        )
+                        val desktopNow = isDesktopModeEffective(tab)
+                        if (desktopNow) {
+                            view?.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(true), null)
+                        }
+                        view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
                     }
                 }
 
@@ -2079,10 +2201,11 @@ class MainActivity : ComponentActivity() {
 
     private fun cycleUserAgentProfile() {
         userAgentProfile = userAgentProfile.next()
-        val ua = currentUserAgentString()
         tabs.forEach { tab ->
+            val desktopNow = isDesktopModeEffective(tab)
             tab.webView?.let { wv ->
-                wv.settings.userAgentString = ua
+                wv.settings.userAgentString = resolveUserAgentForTab(tab)
+                wv.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
                 if (!tab.isHomePage && tab.id == activeTabId) {
                     wv.reload()
                 }
@@ -2145,6 +2268,9 @@ class MainActivity : ComponentActivity() {
         webTextZoom = prefs.getInt("web_text_zoom", 100).coerceIn(80, 150)
         flagSecureEnabled = prefs.getBoolean("flag_secure", false)
         voiceSearchLanguage = prefs.getString("voice_lang", "vi-VN") ?: "vi-VN"
+        youtubeAdBlockEnabled = prefs.getBoolean("yt_adblock", true)
+        desktopModeGlobal = prefs.getBoolean("desktop_global", false)
+        vietnameseImeMode = VietnameseImeMode.fromCode(prefs.getString("vi_ime_mode", VietnameseImeMode.TELEX.code))
     }
 
     private fun saveCommercialUiPrefs() {
@@ -2165,6 +2291,9 @@ class MainActivity : ComponentActivity() {
             .putInt("web_text_zoom", webTextZoom)
             .putBoolean("flag_secure", flagSecureEnabled)
             .putString("voice_lang", voiceSearchLanguage)
+            .putBoolean("yt_adblock", youtubeAdBlockEnabled)
+            .putBoolean("desktop_global", desktopModeGlobal)
+            .putString("vi_ime_mode", vietnameseImeMode.code)
             .apply()
     }
 
@@ -2181,17 +2310,91 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun reinjectAddonsIntoActiveTab() {
-        val tab = currentTab()
-        if (tab.isHomePage) return
-        tab.webView?.evaluateJavascript(
-            ChromeAddonManager.buildAddonInjectionScript(
-                context = this,
-                pageUrl = tab.url,
-                floatingVideoPinEnabled = floatingVideoPinEnabled,
-                nightModeEnabled = webNightModeEnabled
-            ),
-            null
-        )
+        reinjectAddonsIntoAllTabs()
+    }
+
+    private fun reinjectAddonsIntoAllTabs() {
+        tabs.forEach { tab ->
+            if (tab.isHomePage) return@forEach
+            tab.webView?.evaluateJavascript(
+                ChromeAddonManager.buildAddonInjectionScript(
+                    context = this,
+                    pageUrl = tab.url,
+                    floatingVideoPinEnabled = floatingVideoPinEnabled,
+                    nightModeEnabled = webNightModeEnabled
+                ),
+                null
+            )
+        }
+    }
+
+    private fun queryFileDisplayName(uri: Uri): String? {
+        return runCatching {
+            contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+                if (c.moveToFirst()) c.getString(0) else null
+            }
+        }.getOrNull()
+    }
+
+    private fun installChromeAddonFromLocalUri(uri: Uri) {
+        if (isInstallingAddon) {
+            showTransientStatus("⏳ Đang cài tiện ích Chrome, vui lòng chờ...")
+            return
+        }
+        isInstallingAddon = true
+        showTransientStatus("📂 Đang giải nén tệp Add-on từ máy...")
+        lifecycleScope.launch {
+            runCatching {
+                val name = queryFileDisplayName(uri)
+                ChromeAddonManager.installFromLocalUri(this@MainActivity, uri, name)
+            }.onSuccess { addon ->
+                isInstallingAddon = false
+                refreshInstalledAddons()
+                reinjectAddonsIntoAllTabs()
+                showTransientStatus("✅ Đã cài Add-on từ máy: ${addon.name} (v${addon.version})")
+            }.onFailure { err ->
+                isInstallingAddon = false
+                showTransientStatus("⚠️ Cài tệp Add-on thất bại: ${err.message ?: "Không xác định"}")
+            }
+        }
+    }
+
+    private fun exportChromeAddonsBundle() {
+        val json = ChromeAddonManager.exportAddonsBundleJson(this)
+        copyTextToClipboard(json)
+        showTransientStatus("📤 Đã sao chép bộ đồng bộ Add-on Chrome vào Clipboard!")
+    }
+
+    private fun importChromeAddonsBundleFromClipboard() {
+        if (isInstallingAddon) {
+            showTransientStatus("⏳ Đang đồng bộ Add-on Chrome, vui lòng chờ...")
+            return
+        }
+        val raw = readClipboardText()
+        if (raw.isBlank()) {
+            showTransientStatus("⚠️ Clipboard trống — hãy sao chép mã đồng bộ hoặc danh sách ID/link Chrome Add-on trước")
+            return
+        }
+        isInstallingAddon = true
+        showTransientStatus("📥 Đang đồng bộ Add-on Chrome...")
+        lifecycleScope.launch {
+            runCatching {
+                ChromeAddonManager.importAddonsBundle(this@MainActivity, raw, desktopUserAgent)
+            }.onSuccess { (okCount, failCount) ->
+                isInstallingAddon = false
+                refreshInstalledAddons()
+                reinjectAddonsIntoAllTabs()
+                val msg = if (failCount == 0) {
+                    "✅ Đã đồng bộ xong ($okCount Add-on Chrome đã cài/bật dùng chung mọi tab)"
+                } else {
+                    "⚠️ Đồng bộ xong: thành công $okCount, lỗi $failCount"
+                }
+                showTransientStatus(msg)
+            }.onFailure { err ->
+                isInstallingAddon = false
+                showTransientStatus("⚠️ Nhập đồng bộ thất bại: ${err.message ?: "Không hợp lệ"}")
+            }
+        }
     }
 
     private fun installChromeAddon(rawInput: String) {
@@ -2469,6 +2672,10 @@ class MainActivity : ComponentActivity() {
                 showFindBar -> closeFindInPage()
                 showLibrarySheet -> showLibrarySheet = false
                 showVaultSheet -> closeVaultOverlay()
+                showSpeedTestSheet -> {
+                    stopNetworkSpeedTest()
+                    showSpeedTestSheet = false
+                }
                 showThemeAddonsSheet -> showThemeAddonsSheet = false
                 showStreamSheet -> showStreamSheet = false
                 showUpdateSheet -> showUpdateSheet = false
@@ -2912,6 +3119,23 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            // Network Speed Test Overlay
+            AnimatedVisibility(
+                visible = showSpeedTestSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                SpeedTestOverlay(
+                    snapshot = speedTestSnapshot,
+                    onStart = { startNetworkSpeedTest() },
+                    onStop = { stopNetworkSpeedTest() },
+                    onDismiss = {
+                        stopNetworkSpeedTest()
+                        showSpeedTestSheet = false
+                    }
+                )
+            }
+
             // Theme Picker & Chrome Add-ons Sheet
             AnimatedVisibility(
                 visible = showThemeAddonsSheet,
@@ -3176,6 +3400,27 @@ class MainActivity : ComponentActivity() {
                     )
 
                     if (!activeTab.isHomePage && !isEditingAddress) {
+                        val isDesktopActive = isDesktopModeEffective(activeTab)
+                        Text(
+                            text = "PC",
+                            color = if (isDesktopActive) Color(0xFF05060A) else CinemaColors.TextSecondary,
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(
+                                    if (isDesktopActive) CinemaColors.Cyan
+                                    else CinemaColors.SurfaceHigh.copy(alpha = 0.7f)
+                                )
+                                .border(
+                                    1.dp,
+                                    if (isDesktopActive) CinemaColors.Cyan else CinemaColors.Border,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .clickable { toggleDesktopSiteForTab(activeTab) }
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
                         Text(
                             text = if (isBookmarked) "★" else "☆",
                             color = if (isBookmarked) CinemaColors.Gold else CinemaColors.TextSecondary,
@@ -4282,6 +4527,13 @@ class MainActivity : ComponentActivity() {
                             onDismiss()
                             startVoiceSearch()
                         },
+                        "⚡ Đo tốc độ" to {
+                            onDismiss()
+                            showSpeedTestSheet = true
+                        },
+                        "🇻🇳 Gõ VI: ${vietnameseImeMode.label}" to {
+                            updateVietnameseImeMode(vietnameseImeMode.next())
+                        },
                         "🔍 Tìm trong trang" to {
                             onDismiss()
                             if (!activePageTab.isHomePage) showFindBar = true
@@ -4300,7 +4552,7 @@ class MainActivity : ComponentActivity() {
                             if (!activePageTab.isHomePage) sharePage(activePageTab.title, activePageTab.url)
                             else showTransientStatus("Chưa có liên kết trang để chia sẻ")
                         },
-                        (if (activePageTab.isDesktopSite) "📱 Bản Di Động" else "🖥 Bản Máy Tính") to {
+                        (if (isDesktopModeEffective(activePageTab)) "📱 Bản Di Động" else "🖥 Bản Máy Tính") to {
                             onDismiss()
                             toggleDesktopSiteForTab(activePageTab)
                         },
@@ -4789,6 +5041,136 @@ class MainActivity : ComponentActivity() {
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                ShieldToggleRow(
+                    title = "🖥 Luôn Truy Cập Trang Máy Tính (PC)",
+                    subtitle = "Tự động giả lập Chrome Desktop + khung nhìn PC 1280px cho mọi website",
+                    checked = desktopModeGlobal
+                ) { enabled ->
+                    toggleGlobalDesktopMode(enabled)
+                }
+
+                // Built-in Vietnamese Input Engine (Telex / VNI)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "🇻🇳 Bộ Gõ Tiếng Việt Tích Hợp",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Gõ dấu Tiếng Việt trực tiếp trong mọi ô nhập web (YouTube, bình luận, biểu mẫu)",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        VietnameseImeMode.entries.forEach { mode ->
+                            val selected = vietnameseImeMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (selected) CinemaColors.Cyan.copy(alpha = 0.2f)
+                                        else CinemaColors.BgAmoled
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (selected) CinemaColors.Cyan else CinemaColors.Border,
+                                        RoundedCornerShape(10.dp)
+                                    )
+                                    .clickable { updateVietnameseImeMode(mode) }
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.label,
+                                    color = if (selected) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Network Speed Test Card
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            showShieldSheet = false
+                            showSpeedTestSheet = true
+                        }
+                        .padding(horizontal = 14.dp, vertical = 11.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "⚡ Đo Tốc Độ Mạng (Speed Test)",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = if (speedTestSnapshot.timestampMs > 0L) {
+                                    "Lần gần nhất: ↓ ${NetworkSpeedTester.formatMbps(speedTestSnapshot.downloadMbps)} Mbps • ↑ ${NetworkSpeedTester.formatMbps(speedTestSnapshot.uploadMbps)} Mbps • Ping ${speedTestSnapshot.pingMs} ms"
+                                } else {
+                                    "Kiểm tra Ping, Jitter, tốc độ Tải xuống & Tải lên trực tiếp"
+                                },
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                        Text(
+                            text = "Đo ›",
+                            color = CinemaColors.Cyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                ShieldToggleRow(
+                    title = "▶️ Chặn Quảng Cáo YouTube",
+                    subtitle = "Cắt quảng cáo đầu/giữa video, xóa banner tài trợ & tự bỏ qua QC trên YouTube",
+                    checked = youtubeAdBlockEnabled
+                ) { enabled ->
+                    youtubeAdBlockEnabled = enabled
+                    saveCommercialUiPrefs()
+                    val tab = currentTab()
+                    tab.webView?.evaluateJavascript(AdBlockEngine.buildYouTubeAdBlockScript(enabled), null)
+                    if (AdBlockEngine.isYouTubeHost(tab.url)) {
+                        tab.webView?.reload()
+                    }
+                    showTransientStatus(if (enabled) "▶️ Đã bật Chặn Quảng Cáo YouTube" else "Đã tắt Chặn Quảng Cáo YouTube")
                 }
 
                 ShieldToggleRow(
@@ -6973,6 +7355,74 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                Text(
+                    text = "Dùng chung Add-on trên mọi tab (Thường, Ẩn danh & Trang máy tính). Mở Chrome Web Store tự động bật chế độ PC để cài 1 chạm.",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 10.sp
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isInstallingAddon) {
+                                addonFilePickerLauncher.launch(arrayOf("*/*"))
+                            }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "📂 Cài .crx/.zip",
+                            color = CinemaColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Violet.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable { exportChromeAddonsBundle() }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "📤 Chép bộ Add-on",
+                            color = CinemaColors.Violet,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                            .clickable(enabled = !isInstallingAddon) { importChromeAddonsBundleFromClipboard() }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "📥 Nhập đồng bộ",
+                            color = CinemaColors.Emerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -8438,6 +8888,210 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("Đóng", color = CinemaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun SpeedTestOverlay(
+        snapshot: SpeedTestSnapshot,
+        onStart: () -> Unit,
+        onStop: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val isRunning = snapshot.phase == SpeedTestPhase.PING ||
+            snapshot.phase == SpeedTestPhase.DOWNLOAD ||
+            snapshot.phase == SpeedTestPhase.UPLOAD
+
+        val displayMbps = when (snapshot.phase) {
+            SpeedTestPhase.DOWNLOAD -> snapshot.downloadMbps
+            SpeedTestPhase.UPLOAD -> snapshot.uploadMbps
+            SpeedTestPhase.DONE -> snapshot.downloadMbps
+            else -> snapshot.liveMbps
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(top = 64.dp)
+                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .background(CinemaColors.glassCardBrush(elevated = true))
+                    .border(
+                        1.dp,
+                        CinemaColors.glassBorderBrush(),
+                        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                    )
+                    .clickable(enabled = false) {}
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text(
+                            text = "⚡ Đo Tốc Độ Mạng",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Máy chủ: ${snapshot.serverLabel}",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                // Live Big Speed Gauge Card
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(CinemaColors.BgAmoled.copy(alpha = 0.72f))
+                        .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                        .padding(vertical = 20.dp, horizontal = 16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = snapshot.phase.label,
+                        color = if (isRunning) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.Bottom,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = NetworkSpeedTester.formatMbps(displayMbps),
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 44.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Text(
+                            text = "Mbps",
+                            color = CinemaColors.Cyan,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { snapshot.progress.coerceIn(0f, 1f) },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(99.dp)),
+                        color = when (snapshot.phase) {
+                            SpeedTestPhase.UPLOAD -> CinemaColors.Violet
+                            SpeedTestPhase.DONE -> CinemaColors.Emerald
+                            else -> CinemaColors.Cyan
+                        },
+                        trackColor = CinemaColors.SurfaceHigh
+                    )
+                    if (!snapshot.error.isNullOrBlank()) {
+                        Text(
+                            text = "⚠️ ${snapshot.error}",
+                            color = CinemaColors.Crimson,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    } else if (snapshot.downloadMbps > 0.0) {
+                        Text(
+                            text = NetworkSpeedTester.qualityRating(snapshot.downloadMbps, snapshot.pingMs),
+                            color = CinemaColors.Emerald,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+
+                // 4 Metric Tiles (Ping / Jitter / Download / Upload)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val metrics = listOf(
+                        Triple("Ping", if (snapshot.pingMs > 0) "${snapshot.pingMs} ms" else "--", CinemaColors.Gold),
+                        Triple("Jitter", if (snapshot.pingMs > 0) "${snapshot.jitterMs} ms" else "--", CinemaColors.Cyan),
+                        Triple("↓ Tải xuống", if (snapshot.downloadMbps > 0.0) "${NetworkSpeedTester.formatMbps(snapshot.downloadMbps)}" else "--", CinemaColors.Emerald),
+                        Triple("↑ Tải lên", if (snapshot.uploadMbps > 0.0) "${NetworkSpeedTester.formatMbps(snapshot.uploadMbps)}" else "--", CinemaColors.Violet)
+                    )
+                    metrics.forEach { (label, value, accent) ->
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(CinemaColors.SurfaceHigh)
+                                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                            Text(
+                                text = value,
+                                color = accent,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                // Action Button
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (isRunning) CinemaColors.Crimson.copy(alpha = 0.2f)
+                            else CinemaColors.Cyan.copy(alpha = 0.22f)
+                        )
+                        .border(
+                            1.dp,
+                            if (isRunning) CinemaColors.Crimson else CinemaColors.Cyan,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable { if (isRunning) onStop() else onStart() }
+                        .padding(vertical = 13.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isRunning) "⏹ Dừng Đo" else if (snapshot.phase == SpeedTestPhase.DONE) "🔄 Đo Lại Tốc Độ" else "🚀 Bắt Đầu Đo Tốc Độ",
+                        color = if (isRunning) CinemaColors.Crimson else CinemaColors.Cyan,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }
