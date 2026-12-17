@@ -1,4 +1,4 @@
-# XBrowser Turbo v4.5.0
+# XBrowser Turbo v4.5.1
 
 Trình duyệt web Android toàn diện (Kotlin + Jetpack Compose) sẵn sàng thay thế trình duyệt mặc định trên điện thoại — kết hợp đầy đủ tính năng duyệt web hằng ngày (**Đồng Bộ Tài Khoản Google**, **Trình duyệt mặc định hệ thống**, **Dùng chung Add-on Google Chrome**, **Truy cập Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex / VNI**, **Đo Tốc Độ Mạng**, **Chặn Quảng Cáo YouTube**, **Dấu trang / Lịch sử / Quản lý tải xuống**, **Gợi ý tìm kiếm Google trực tiếp**, **Tab Thường & Tab Ẩn Danh**, **Khôi phục phiên Tab**, **Tìm kiếm giọng nói**) cùng lõi **Siêu Phân Luồng 32/64/128 luồng**, **Kho Ẩn PIN 4 số** và trình phát video đa nền tảng.
 
@@ -14,6 +14,6 @@ Trình duyệt web Android toàn diện (Kotlin + Jetpack Compose) sẵn sàng t
 - **Giao Diện Kính Lỏng Tùy Chỉnh (Liquid Glass) & Bố Cục Kiểu Chrome**: Thanh địa chỉ dạng viên thuốc trong mờ có ánh viền pha lê, nút `[N]` quản lý Tab dạng lưới 2 cột và menu `⋮` chuẩn Chrome, Trang chủ logo Google + ô tìm kiếm kính lỏng + lưới lối tắt tròn 4 cột, 7 chủ đề (gồm **Kính Lỏng Tối** & **Kính Lỏng Sáng**), thanh trượt chỉnh trực tiếp Độ trong suốt kính (`35%–95%`), Độ sáng viền pha lê (`15%–100%`), Độ bo góc (`12–28dp`), 6 màu ánh kính khúc xạ và tùy chọn chuyển **Thanh Địa Chỉ Xuống Dưới (1 Tay)**.
 - **Trình Duyệt Mặc Định Hệ Thống (`ROLE_BROWSER`)**: Đăng ký đầy đủ `ACTION_VIEW` (`http`/`https`), `ACTION_SEND`, `ACTION_WEB_SEARCH` để mở trực tiếp mọi liên kết từ Zalo, Telegram, Messenger, SMS và đặt làm trình duyệt mặc định ngay trong Cài đặt.
 - **Thư Viện Trình Duyệt & Tìm Kiếm Giọng Nói Lõi Kép**: Dấu trang vĩnh viễn (`★`), Lịch sử duyệt web, Quản lý Tải xuống, Lối tắt Trang chủ, Gợi ý tìm kiếm Google trực tiếp và **Tìm kiếm bằng giọng nói (`🎤`)** Tiếng Việt / Tiếng Anh kèm lệnh nhanh (`"Mở YouTube"`, `"Tìm trên YouTube ..."`).
-- **Siêu Phân Luồng 32/64/128L, Kho Ẩn PIN & Trình Phát Video 4K**: Tải song song tối đa 128 luồng, Kho Ẩn khóa PIN 4 số, nhận diện độ phân giải cao nhất/thấp nhất, zoom tiêu điểm 2 ngón tay 8x và phát video chuẩn TrustedHTML mượt mà trên YouTube, XVideos, Videoxx.
+- **Siêu Phân Luồng 32/64/128L, Thanh Tải Đính Kèm, Kho Ẩn PIN & Trình Phát Video 4K**: Tải song song tối đa 128 luồng, tùy chọn **📌 Đính Kèm Thanh Tải Trên Màn Hình** trong Cài đặt (ghim cố định thanh tải nhanh 32/64/128L, tải video 1 chạm, dán link tải & tiến trình trực tiếp ngay trên thanh điều hướng), Kho Ẩn khóa PIN 4 số, nhận diện độ phân giải cao nhất/thấp nhất, zoom tiêu điểm 2 ngón tay 8x và phát video chuẩn TrustedHTML mượt mà trên YouTube, XVideos, Videoxx.
 
 ![XBrowser Turbo UI Mockup](mockups/xbrowser_turbo_ui.jpg)

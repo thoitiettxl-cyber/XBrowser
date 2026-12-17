@@ -500,6 +500,7 @@ class MainActivity : ComponentActivity() {
     private var isGoogleSyncing by mutableStateOf(false)
     private var appThemePreset by mutableStateOf(AppThemePreset.LIQUID_GLASS_DARK)
     private var bottomAddressBarEnabled by mutableStateOf(false)
+    private var pinnedDownloadBarEnabled by mutableStateOf(false)
     private var floatingVideoPinEnabled by mutableStateOf(true)
     private var webNightModeEnabled by mutableStateOf(false)
     private var autoHttpsUpgradeEnabled by mutableStateOf(true)
@@ -2432,6 +2433,7 @@ class MainActivity : ComponentActivity() {
         CinemaColors.glassTintHex = prefs.getLong("glass_tint_hex", 0xFF4285F4L)
         CinemaColors.applyTheme(preset)
         bottomAddressBarEnabled = prefs.getBoolean("bottom_address_bar", false)
+        pinnedDownloadBarEnabled = prefs.getBoolean("pinned_download_bar", false)
         floatingVideoPinEnabled = prefs.getBoolean("video_pin", true)
         webNightModeEnabled = prefs.getBoolean("web_night", false)
         autoHttpsUpgradeEnabled = prefs.getBoolean("auto_https", true)
@@ -2455,6 +2457,7 @@ class MainActivity : ComponentActivity() {
             .putInt("glass_corner_dp", CinemaColors.glassCornerDp)
             .putLong("glass_tint_hex", CinemaColors.glassTintHex)
             .putBoolean("bottom_address_bar", bottomAddressBarEnabled)
+            .putBoolean("pinned_download_bar", pinnedDownloadBarEnabled)
             .putBoolean("video_pin", floatingVideoPinEnabled)
             .putBoolean("web_night", webNightModeEnabled)
             .putBoolean("auto_https", autoHttpsUpgradeEnabled)
@@ -3172,6 +3175,12 @@ class MainActivity : ComponentActivity() {
                     visible = !activeTab.isHomePage && (activeTab.hasVideo || forceShowVideoDock)
                 ) {
                     VideoTurboDock(tab = activeTab)
+                }
+
+                AnimatedVisibility(
+                    visible = pinnedDownloadBarEnabled
+                ) {
+                    AttachedDownloadBar(activeTab = activeTab)
                 }
 
                 if (bottomAddressBarEnabled) {
@@ -5249,6 +5258,43 @@ class MainActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                    }
+                    HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.6f))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "📌 Đính Kèm Thanh Tải Trên Màn Hình",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = "Ghim cố định thanh tải nhanh (${downloadThreadProfile.threads}L) ngay trên thanh điều hướng trình duyệt",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 10.sp
+                            )
+                        }
+                        Switch(
+                            checked = pinnedDownloadBarEnabled,
+                            onCheckedChange = { enabled ->
+                                pinnedDownloadBarEnabled = enabled
+                                saveCommercialUiPrefs()
+                                showTransientStatus(
+                                    if (enabled) "📌 Đã đính kèm Thanh Tải Nhanh trên màn hình chính"
+                                    else "Đã ẩn Thanh Tải Nhanh khỏi màn hình chính"
+                                )
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = CinemaColors.Flame,
+                                uncheckedThumbColor = CinemaColors.TextSecondary,
+                                uncheckedTrackColor = CinemaColors.SurfaceHigh
+                            )
+                        )
                     }
                 }
 
@@ -9715,6 +9761,235 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun AttachedDownloadBar(activeTab: BrowserTab) {
+        var expandedInput by androidx.compose.runtime.remember { mutableStateOf(false) }
+        var barUrlInput by androidx.compose.runtime.remember { mutableStateOf("") }
+        val focusManager = LocalFocusManager.current
+        val primaryDlUrl = if (!activeTab.isHomePage) {
+            activeTab.directMp4Url.ifBlank { activeTab.highestStreamUrl }
+        } else ""
+        val detectedCount = if (!activeTab.isHomePage) activeTab.detectedStreams.size else 0
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 3.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(CinemaColors.glassCardBrush(elevated = true))
+                .border(
+                    1.dp,
+                    CinemaColors.glassBorderBrush(accentOverride = CinemaColors.Flame),
+                    RoundedCornerShape(16.dp)
+                )
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            if (hyperDownloadState.active) {
+                HyperDownloadProgressBanner(
+                    state = hyperDownloadState,
+                    onCancel = { cancelHyperDownload() }
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                // Thread Profile Switcher (32L / 64L / 128L)
+                Text(
+                    text = "🚀 ${downloadThreadProfile.threads}L",
+                    color = CinemaColors.Flame,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CinemaColors.Flame.copy(alpha = 0.16f))
+                        .border(1.dp, CinemaColors.Flame.copy(alpha = 0.6f), RoundedCornerShape(9.dp))
+                        .clickable {
+                            downloadThreadProfile = downloadThreadProfile.next()
+                            showTransientStatus("🚀 Tải Siêu Phân Luồng: ${downloadThreadProfile.label}")
+                        }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+
+                // Smart 1-Tap Video Download when stream detected on current page
+                if (primaryDlUrl.isNotBlank()) {
+                    Text(
+                        text = "⬇️ Tải Video",
+                        color = Color(0xFF05060A),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(CinemaColors.Flame)
+                            .clickable {
+                                startHyperDownload(activeTab, primaryDlUrl, toVault = false)
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                    Text(
+                        text = "🔒 Kho Ẩn",
+                        color = CinemaColors.Emerald,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(CinemaColors.Emerald.copy(alpha = 0.16f))
+                            .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                            .clickable {
+                                startHyperDownload(activeTab, primaryDlUrl, toVault = true)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+
+                if (detectedCount > 0) {
+                    Text(
+                        text = "🎬 $detectedCount luồng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                            .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                            .clickable { showStreamSheet = true }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    )
+                }
+
+                // 1-Tap Clipboard Quick Download or Toggle URL Input
+                Text(
+                    text = if (expandedInput) "🔗 Ẩn ô nhập" else "🔗 Dán link tải",
+                    color = CinemaColors.TextPrimary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(9.dp))
+                        .clickable {
+                            expandedInput = !expandedInput
+                            if (expandedInput && barUrlInput.isBlank()) {
+                                val clip = readClipboardText()
+                                if (clip.startsWith("http://", true) || clip.startsWith("https://", true)) {
+                                    barUrlInput = clip
+                                }
+                            }
+                        }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+
+                // Downloads Manager Shortcut
+                Text(
+                    text = "📥 Tải xuống (${downloadsList.size})",
+                    color = CinemaColors.Cyan,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(9.dp))
+                        .clickable {
+                            refreshLibraryLists()
+                            libraryTabIndex = 2
+                            showLibrarySheet = true
+                        }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                )
+            }
+
+            if (expandedInput) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (barUrlInput.isEmpty()) {
+                                Text(
+                                    text = "Dán link .mp4, .m3u8, .zip, .apk...",
+                                    color = CinemaColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            BasicTextField(
+                                value = barUrlInput,
+                                onValueChange = { barUrlInput = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
+                                cursorBrush = SolidColor(CinemaColors.Flame),
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                        Text(
+                            text = "Dán",
+                            color = CinemaColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable {
+                                    val pasted = readClipboardText()
+                                    if (pasted.isNotBlank()) barUrlInput = pasted
+                                }
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                    Text(
+                        text = "⬇️",
+                        color = CinemaColors.Flame,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaColors.Flame.copy(alpha = 0.2f))
+                            .border(1.dp, CinemaColors.Flame, RoundedCornerShape(10.dp))
+                            .clickable {
+                                focusManager.clearFocus()
+                                val target = barUrlInput.trim().ifBlank { readClipboardText() }
+                                startHyperDownload(activeTab, target, toVault = false)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
+                    Text(
+                        text = "🔒",
+                        color = CinemaColors.Emerald,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(CinemaColors.Emerald.copy(alpha = 0.18f))
+                            .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(10.dp))
+                            .clickable {
+                                focusManager.clearFocus()
+                                val target = barUrlInput.trim().ifBlank { readClipboardText() }
+                                startHyperDownload(activeTab, target, toVault = true)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
+                    )
                 }
             }
         }
