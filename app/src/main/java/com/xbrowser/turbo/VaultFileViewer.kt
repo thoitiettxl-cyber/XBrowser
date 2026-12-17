@@ -76,24 +76,71 @@ fun VaultFileViewerOverlay(
     onExport: (VaultMediaItem) -> Unit,
     onOpenExternal: (VaultMediaItem) -> Unit,
     onCopyText: (String) -> Unit,
+    onQrDecoded: (String) -> Unit = {},
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
-    var isMirrored by remember(item.file.absolutePath) { mutableStateOf(false) }
-    var speedRate by remember(item.file.absolutePath) { mutableFloatStateOf(1.0f) }
-    var videoViewRef by remember(item.file.absolutePath) { mutableStateOf<VideoView?>(null) }
-    var mediaPlayerRef by remember(item.file.absolutePath) { mutableStateOf<MediaPlayer?>(null) }
+    var resolvedItem by remember(item.file.absolutePath) { mutableStateOf<VaultMediaItem?>(if (item.isEncrypted) null else item) }
+    var decryptError by remember(item.file.absolutePath) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(item.file.absolutePath) {
+        if (item.isEncrypted) {
+            val dec = withContext(Dispatchers.IO) {
+                runCatching { VaultCryptoEngine.decryptToTempFile(context, item.file) }
+            }
+            dec.onSuccess { decFile ->
+                resolvedItem = item.copy(file = decFile)
+            }.onFailure { err ->
+                decryptError = err.message ?: "Không thể giải mã tệp AES-256"
+            }
+        }
+    }
+
+    DisposableEffect(item.file.absolutePath) {
+        onDispose {
+            val r = resolvedItem
+            if (item.isEncrypted && r != null && r.file.absolutePath != item.file.absolutePath) {
+                runCatching { r.file.delete() }
+            }
+        }
+    }
+
+    val activeItem = resolvedItem
+    if (activeItem == null) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF05060A)),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = decryptError?.let { "⚠️ $it" } ?: "🔐 Đang giải mã tệp AES-256-GCM...",
+                    color = if (decryptError != null) CinemaColors.Crimson else CinemaColors.Cyan,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                ViewerChip("✕ Đóng", CinemaColors.Crimson) { onClose() }
+            }
+        }
+        return
+    }
+
+    var isMirrored by remember(activeItem.file.absolutePath) { mutableStateOf(false) }
+    var speedRate by remember(activeItem.file.absolutePath) { mutableFloatStateOf(1.0f) }
+    var videoViewRef by remember(activeItem.file.absolutePath) { mutableStateOf<VideoView?>(null) }
+    var mediaPlayerRef by remember(activeItem.file.absolutePath) { mutableStateOf<MediaPlayer?>(null) }
 
     // Image / PDF zoom & transform state
-    var zoomScale by remember(item.file.absolutePath) { mutableFloatStateOf(1f) }
-    var offsetX by remember(item.file.absolutePath) { mutableFloatStateOf(0f) }
-    var offsetY by remember(item.file.absolutePath) { mutableFloatStateOf(0f) }
-    var rotationDeg by remember(item.file.absolutePath) { mutableFloatStateOf(0f) }
+    var zoomScale by remember(activeItem.file.absolutePath) { mutableFloatStateOf(1f) }
+    var offsetX by remember(activeItem.file.absolutePath) { mutableFloatStateOf(0f) }
+    var offsetY by remember(activeItem.file.absolutePath) { mutableFloatStateOf(0f) }
+    var rotationDeg by remember(activeItem.file.absolutePath) { mutableFloatStateOf(0f) }
 
     // Text / HTML toggle
-    var htmlWebPreview by remember(item.file.absolutePath) { mutableStateOf(false) }
-    val isHtmlFile = item.name.endsWith(".html", ignoreCase = true) ||
-        item.name.endsWith(".htm", ignoreCase = true)
+    var htmlWebPreview by remember(activeItem.file.absolutePath) { mutableStateOf(false) }
+    val isHtmlFile = activeItem.name.endsWith(".html", ignoreCase = true) ||
+        activeItem.name.endsWith(".htm", ignoreCase = true)
 
     Box(
         modifier = Modifier
@@ -127,7 +174,7 @@ fun VaultFileViewerOverlay(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${item.kind.label} • ${formatVaultBytes(item.sizeBytes)}",
+                            text = "${activeItem.kind.label}${if (item.isEncrypted) " • 🔐 AES-256" else ""} • ${formatVaultBytes(item.sizeBytes)}",
                             color = CinemaColors.TextSecondary,
                             fontSize = 10.sp
                         )
@@ -161,6 +208,15 @@ fun VaultFileViewerOverlay(
                             }
                         }
                         VaultFileKind.IMAGE -> {
+                            ViewerChip("📷 QR", CinemaColors.Emerald) {
+                                val bmp = PrivateVaultManager.decodeSampledBitmap(activeItem.file, maxDim = 1400)
+                                val qr = bmp?.let { b ->
+                                    val r = QrDecodeHelper.decodeFromBitmap(b)
+                                    b.recycle()
+                                    r
+                                }
+                                onQrDecoded(qr.orEmpty())
+                            }
                             ViewerChip("↻ 90°", CinemaColors.Cyan) {
                                 rotationDeg = (rotationDeg + 90f) % 360f
                             }
@@ -194,7 +250,7 @@ fun VaultFileViewerOverlay(
                                 }
                             }
                             ViewerChip("Chép", CinemaColors.Cyan) {
-                                val content = PrivateVaultManager.readTextPreview(item.file)
+                                val content = PrivateVaultManager.readTextPreview(activeItem.file)
                                 onCopyText(content)
                             }
                         }
@@ -224,7 +280,7 @@ fun VaultFileViewerOverlay(
                                     val mc = MediaController(ctx)
                                     mc.setAnchorView(this)
                                     setMediaController(mc)
-                                    setVideoPath(item.file.absolutePath)
+                                    setVideoPath(activeItem.file.absolutePath)
                                     setOnPreparedListener { mp ->
                                         mp.isLooping = true
                                         mediaPlayerRef = mp
@@ -243,12 +299,12 @@ fun VaultFileViewerOverlay(
                     }
 
                     VaultFileKind.IMAGE -> {
-                        var imageBmp by remember(item.file.absolutePath) { mutableStateOf<Bitmap?>(null) }
-                        var loadFailed by remember(item.file.absolutePath) { mutableStateOf(false) }
+                        var imageBmp by remember(activeItem.file.absolutePath) { mutableStateOf<Bitmap?>(null) }
+                        var loadFailed by remember(activeItem.file.absolutePath) { mutableStateOf(false) }
 
-                        LaunchedEffect(item.file.absolutePath) {
+                        LaunchedEffect(activeItem.file.absolutePath) {
                             val decoded = withContext(Dispatchers.IO) {
-                                PrivateVaultManager.decodeSampledBitmap(item.file, maxDim = 2400)
+                                PrivateVaultManager.decodeSampledBitmap(activeItem.file, maxDim = 2400)
                             }
                             imageBmp = decoded
                             loadFailed = decoded == null
@@ -318,7 +374,7 @@ fun VaultFileViewerOverlay(
 
                     VaultFileKind.PDF -> {
                         VaultPdfViewerBody(
-                            item = item,
+                            item = activeItem,
                             zoomScale = zoomScale,
                             offsetX = offsetX,
                             offsetY = offsetY,
@@ -334,16 +390,16 @@ fun VaultFileViewerOverlay(
 
                     VaultFileKind.AUDIO -> {
                         VaultAudioPlayerBody(
-                            item = item,
+                            item = activeItem,
                             onExport = { onExport(item) }
                         )
                     }
 
                     VaultFileKind.TEXT -> {
-                        var textBody by remember(item.file.absolutePath) { mutableStateOf<String?>(null) }
-                        LaunchedEffect(item.file.absolutePath) {
+                        var textBody by remember(activeItem.file.absolutePath) { mutableStateOf<String?>(null) }
+                        LaunchedEffect(activeItem.file.absolutePath) {
                             textBody = withContext(Dispatchers.IO) {
-                                PrivateVaultManager.readTextPreview(item.file)
+                                PrivateVaultManager.readTextPreview(activeItem.file)
                             }
                         }
                         val loaded = textBody
@@ -383,10 +439,10 @@ fun VaultFileViewerOverlay(
                     }
 
                     VaultFileKind.ARCHIVE -> {
-                        var entries by remember(item.file.absolutePath) { mutableStateOf<List<String>?>(null) }
-                        LaunchedEffect(item.file.absolutePath) {
+                        var entries by remember(activeItem.file.absolutePath) { mutableStateOf<List<String>?>(null) }
+                        LaunchedEffect(activeItem.file.absolutePath) {
                             entries = withContext(Dispatchers.IO) {
-                                PrivateVaultManager.listZipEntries(item.file)
+                                PrivateVaultManager.listZipEntries(activeItem.file)
                             }
                         }
                         val list = entries

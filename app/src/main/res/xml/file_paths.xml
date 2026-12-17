@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="updates" path="updates/" />
+    <cache-path name="vault_dec_tmp" path="vault_dec_tmp/" />
     <files-path name="private_vault" path="private_vault/" />
 </paths>

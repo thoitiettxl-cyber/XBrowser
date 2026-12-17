@@ -192,6 +192,34 @@ data class DetectedStream(
     val timestamp: Long = System.currentTimeMillis()
 )
 
+enum class TabGroupColor(
+    val code: String,
+    val label: String,
+    val icon: String,
+    val colorHex: Long
+) {
+    NONE("none", "Chung", "⚪", 0xFF64748B),
+    WORK("work", "Công việc", "💼", 0xFF00E5FF),
+    VIDEO("video", "Video", "🎬", 0xFFFF6D3A),
+    NEWS("news", "Đọc báo", "📰", 0xFF00E676),
+    SHOP("shop", "Mua sắm", "🛒", 0xFFFFD54F),
+    PRIVATE("private", "Riêng tư", "💜", 0xFFA78BFA);
+
+    fun next(): TabGroupColor = when (this) {
+        NONE -> WORK
+        WORK -> VIDEO
+        VIDEO -> NEWS
+        NEWS -> SHOP
+        SHOP -> PRIVATE
+        PRIVATE -> NONE
+    }
+
+    companion object {
+        fun fromCode(code: String?): TabGroupColor =
+            entries.firstOrNull { it.code == code } ?: NONE
+    }
+}
+
 class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
     initialUrl: String = "",
@@ -199,6 +227,9 @@ class BrowserTab(
 ) {
     var url by mutableStateOf(initialUrl)
     var title by mutableStateOf(if (isIncognito) "Tab Ẩn Danh Mới" else "Tab Mới")
+    var groupColor by mutableStateOf(if (isIncognito) TabGroupColor.PRIVATE else TabGroupColor.NONE)
+    var lastActiveMs by mutableStateOf(System.currentTimeMillis())
+    var isFrozen by mutableStateOf(false)
     var isDesktopSite by mutableStateOf(false)
     var isLoading by mutableStateOf(false)
     var progress by mutableIntStateOf(0)

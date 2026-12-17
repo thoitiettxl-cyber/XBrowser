@@ -48,7 +48,8 @@ data class VaultMediaItem(
     val name: String,
     val kind: VaultFileKind,
     val sizeBytes: Long,
-    val modifiedMs: Long
+    val modifiedMs: Long,
+    val isEncrypted: Boolean = false
 ) {
     val isVideo: Boolean get() = kind == VaultFileKind.VIDEO
 }
@@ -112,7 +113,8 @@ object PrivateVaultManager {
                     name = file.name,
                     kind = classifyFile(file.name),
                     sizeBytes = file.length(),
-                    modifiedMs = file.lastModified()
+                    modifiedMs = file.lastModified(),
+                    isEncrypted = VaultCryptoEngine.isEncryptedFile(file)
                 )
             }
             .orEmpty()
@@ -155,13 +157,37 @@ object PrivateVaultManager {
             dest.delete()
             error("Tệp đã chọn trống")
         }
+        if (VaultCryptoEngine.isVaultEncryptionEnabled(context)) {
+            VaultCryptoEngine.encryptFileInPlace(context, dest)
+        }
         VaultMediaItem(
             file = dest,
             name = dest.name,
             kind = classifyFile(dest.name),
             sizeBytes = dest.length(),
-            modifiedMs = dest.lastModified()
+            modifiedMs = dest.lastModified(),
+            isEncrypted = VaultCryptoEngine.isEncryptedFile(dest)
         )
+    }
+
+    suspend fun encryptAllVaultItems(context: Context): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        listItems(context).forEach { item ->
+            if (!item.isEncrypted && VaultCryptoEngine.encryptFileInPlace(context, item.file)) {
+                count++
+            }
+        }
+        count
+    }
+
+    suspend fun decryptAllVaultItems(context: Context): Int = withContext(Dispatchers.IO) {
+        var count = 0
+        listItems(context).forEach { item ->
+            if (item.isEncrypted && VaultCryptoEngine.decryptFileInPlace(context, item.file)) {
+                count++
+            }
+        }
+        count
     }
 
     fun decodeSampledBitmap(file: File, maxDim: Int = 2400): Bitmap? {
@@ -214,7 +240,8 @@ object PrivateVaultManager {
 
     fun openItemExternally(context: Context, item: VaultMediaItem): Boolean {
         return runCatching {
-            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", item.file)
+            val readable = if (item.isEncrypted) VaultCryptoEngine.decryptToTempFile(context, item.file) else item.file
+            val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", readable)
             val mime = guessMimeType(item.name, "application/octet-stream")
             val intent = Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(uri, mime)
@@ -230,6 +257,9 @@ object PrivateVaultManager {
         val dir = vaultDir(context)
         val outFile = File(dir, "Snap_${System.currentTimeMillis()}.png")
         FileOutputStream(outFile).use { it.write(pngBytes) }
+        if (VaultCryptoEngine.isVaultEncryptionEnabled(context)) {
+            VaultCryptoEngine.encryptFileInPlace(context, outFile)
+        }
         return outFile
     }
 
@@ -399,6 +429,9 @@ object PrivateVaultManager {
                         FileOutputStream(outFile).use { out -> inp.copyTo(out) }
                     }
                     tmpFile.delete()
+                }
+                if (VaultCryptoEngine.isVaultEncryptionEnabled(context)) {
+                    VaultCryptoEngine.encryptFileInPlace(context, outFile)
                 }
                 HyperDownloadResult(
                     fileName = outFile.name,
@@ -990,7 +1023,13 @@ object PrivateVaultManager {
     }
 
     fun exportToDownloads(context: Context, item: VaultMediaItem): Boolean {
-        return runCatching {
+        var tempDec: File? = null
+        return try {
+            val sourceFile = if (item.isEncrypted) {
+                VaultCryptoEngine.decryptToTempFile(context, item.file).also { tempDec = it }
+            } else {
+                item.file
+            }
             val fallbackMime = when (item.kind) {
                 VaultFileKind.VIDEO -> "video/mp4"
                 VaultFileKind.IMAGE -> "image/png"
@@ -1016,7 +1055,7 @@ object PrivateVaultManager {
                 val resolver = context.contentResolver
                 val uri = resolver.insert(collection, values) ?: return false
                 resolver.openOutputStream(uri)?.use { out ->
-                    item.file.inputStream().use { inp -> inp.copyTo(out) }
+                    sourceFile.inputStream().use { inp -> inp.copyTo(out) }
                 }
                 values.clear()
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0)
@@ -1029,12 +1068,18 @@ object PrivateVaultManager {
                     "XBrowserTurbo"
                 ).apply { mkdirs() }
                 val dest = File(outDir, item.name)
-                item.file.inputStream().use { inp ->
+                sourceFile.inputStream().use { inp ->
                     FileOutputStream(dest).use { out -> inp.copyTo(out) }
                 }
                 true
             }
-        }.getOrDefault(false)
+        } catch (_: Throwable) {
+            false
+        } finally {
+            if (tempDec != null && tempDec?.absolutePath != item.file.absolutePath) {
+                runCatching { tempDec?.delete() }
+            }
+        }
     }
 
     fun getVaultPin(context: Context): String {

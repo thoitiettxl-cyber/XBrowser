@@ -1,8 +1,23 @@
-# XBrowser Turbo v4.7.0
+# XBrowser Turbo v5.0.0 Flagship
 
-Trình duyệt web Android toàn diện (Kotlin + Jetpack Compose) sẵn sàng thay thế trình duyệt mặc định trên điện thoại — kết hợp đầy đủ tính năng duyệt web hằng ngày (**Đồng Bộ Tài Khoản Google**, **Trình duyệt mặc định hệ thống**, **Dùng chung Add-on Google Chrome**, **Truy cập Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex / VNI**, **Đo Tốc Độ Mạng**, **Chặn Quảng Cáo YouTube**, **Dấu trang / Lịch sử / Quản lý tải xuống**, **Gợi ý tìm kiếm Google trực tiếp**, **Tab Thường & Tab Ẩn Danh**, **Khôi phục phiên Tab**, **Tìm kiếm giọng nói**) cùng lõi **Siêu Phân Luồng 32/64/128 luồng**, **Kho Ẩn PIN 4 số** và trình phát video đa nền tảng.
+Trình duyệt web Android cao cấp toàn diện (Kotlin + Jetpack Compose) — trang bị trọn bộ 12 nâng cấp Flagship: **Khóa Vân Tay / Khuôn Mặt**, **Mã hóa Kho Ẩn AES-256-GCM**, **Quyền riêng từng website**, **Nhóm Tab theo màu & Vuốt thanh địa chỉ chuyển Tab**, **Đọc báo bằng giọng nói TTS**, **Chụp ảnh cuộn toàn trang dài**, **Đóng băng Tab nền tiết kiệm RAM**, **Hàng đợi tải nền Pause/Resume (Foreground Service)**, **Video Nổi thu nhỏ trong App**, **Phụ đề song ngữ AI Việt-Anh**, **Menu AI nổi khi bôi đen chữ**, **Quét mã QR / Mã vạch tích hợp** cùng **Kho Ẩn đa định dạng (PDF/Ảnh/File/Video)**, **Gọi nhanh AI Gemini**, **Đồng bộ Tài khoản Google**, **Add-on Google Chrome**, **Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex/VNI**, **Đo tốc độ mạng** và **Giao diện Kính Lỏng kiểu Chrome**.
 
-## Tính năng chính
+## 12 Nâng cấp Cao cấp mới trong v5.0.0 Flagship
+
+- **🔐 Khóa Vân Tay / Khuôn Mặt (`BiometricPrompt`)**: Mở Kho Ẩn & Tab Ẩn Danh bằng sinh trắc học 1 chạm, tự động khóa lại khi rời ứng dụng.
+- **🛡️ Mã Hóa Kho Ẩn chuẩn `AES-256-GCM` (`AndroidKeyStore`)**: Tự động mã hóa tệp PDF/Ảnh/Video/File trong Kho Ẩn và giải mã an toàn trong bộ nhớ đệm tạm khi mở xem.
+- **⚙️ Quyền Riêng Theo Từng Trang Web (`Per-Site Controls`)**: Chạm biểu tượng khóa `🔒` trên thanh địa chỉ để bật/tắt riêng Chặn QC, JavaScript, Cookie, Chế độ PC và Cỡ chữ cho từng tên miền.
+- **📑 Vuốt Thanh Địa Chỉ Chuyển Tab & Nhóm Tab Theo Màu (`Tab Groups`)**: Vuốt trái/phải ngay trên thanh Omnibox để chuyển tab cực mượt + phân nhóm tab (Công việc, Video, Đọc báo, Mua sắm, Riêng tư).
+- **🔊 Đọc Báo Bằng Giọng Nói (`Read Aloud TTS`)**: Đọc to nội dung bài viết Tiếng Việt/Tiếng Anh chạy nền kèm tốc độ `0.8x–2.0x` và chuyển câu trước/sau.
+- **📸 Chụp Ảnh Cuộn Toàn Trang Dài (`Full-Page Screenshot`)**: Chụp toàn bộ chiều dài website thành 1 ảnh nét cao và cất thẳng vào Kho Ẩn.
+- **❄️ Tiết Kiệm RAM Thông Minh (`Tab Freezer`)**: Tự ngủ đông tab nền lâu không mở (và nút đóng băng 1 chạm trong Quản lý Tab).
+- **🚀 Hàng Đợi Tải Nền Pause/Resume (`BackgroundDownloadService`)**: Tải nhiều file liên tiếp với HTTP Range Resume, giữ kết nối qua Foreground Service ngay cả khi tắt màn hình.
+- **🪟 Video Nổi Thu Nhỏ Trong App (`In-App Mini Player`)**: Kéo thả cửa sổ video nổi ngay trong XBrowser để vừa xem vừa lướt tab khác.
+- **🌐 Phụ Đề Song Ngữ AI Việt-Anh**: Tự bắt phụ đề YouTube/`.vtt` và dịch sang Tiếng Việt song ngữ thời gian thực chuẩn `TrustedHTML`.
+- **✍️ Menu AI Nổi Khi Bôi Đen Chữ (`Smart Text Selection`)**: Bôi đen bất kỳ đoạn chữ nào hiện ngay `✨ Hỏi Gemini`, `🌐 Dịch nhanh tại chỗ`, `🔊 Đọc to`, `🔍 Tìm Google`.
+- **📷 Quét Mã QR & Mã Vạch Tích Hợp (`Camera2` + `ZXing`)**: Quét trực tiếp từ camera (có đèn flash) hoặc giải mã QR từ ảnh máy/Kho Ẩn.
+
+## Tính năng cốt lõi đã có sẵn
 
 - **Kho Ẩn Tích Hợp Đa Định Dạng (PDF, Ảnh, File, Video, Âm Thanh & File Nén)**: Bảo vệ bằng mã PIN 4 số & `.nomedia`, cho phép thêm trực tiếp nhiều tệp từ máy (`➕ Thêm PDF / Ảnh / File / Video`), lọc theo `PDF / Ảnh / Video / File` và mở trực tiếp bên trong app: **trình đọc PDF gốc** (`PdfRenderer`, thu phóng 2 ngón 5x, chuyển trang), **trình xem Ảnh** (zoom 6x, xoay 90°, lật gương), **trình phát Video** (-10s/+10s, tốc độ 2x, lặp), **trình phát Âm thanh**, **trình đọc Tài liệu/Code/JSON/HTML**, **xem danh sách file nén `.zip`** và mở ngoài/xuất Download cho mọi định dạng.
 - **Gọi Nhanh AI Gemini Khi Đăng Nhập Google (`✨ Gemini AI`)**: Khi đã đăng nhập Tài khoản Google, nút **`✨ Gemini`** tự động xuất hiện ngay trên thanh địa chỉ và Trang chủ (hỗ trợ gọi bằng giọng nói `"Hỏi Gemini ..."` / `"Mở Gemini"`). Mở ngăn trượt Gemini Kính Lỏng dùng chung phiên Google (không thoát trang hiện tại, giữ nguyên cuộc trò chuyện), hỗ trợ 1 chạm **`📄 Tóm tắt trang này`**, **`🌐 Dịch & Giải thích`**, **`🎤 Hỏi giọng nói`** và mở toàn tab.

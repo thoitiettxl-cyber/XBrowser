@@ -79,6 +79,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -487,6 +488,25 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val qrImagePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val decoded = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                    QrDecodeHelper.decodeFromUri(this@MainActivity, uri)
+                }
+                if (!decoded.isNullOrBlank()) {
+                    qrScannedValue = decoded
+                    showQrScannerSheet = true
+                    showTransientStatus("✅ Đã quét mã QR từ ảnh!")
+                } else {
+                    showTransientStatus("⚠️ Không tìm thấy mã QR / mã vạch trong ảnh đã chọn")
+                }
+            }
+        }
+    }
+
     private var blockedAdsCount by mutableIntStateOf(0)
     private var blockedPopupsCount by mutableIntStateOf(0)
 
@@ -513,6 +533,30 @@ class MainActivity : ComponentActivity() {
     private var pendingGeminiPrompt by mutableStateOf<String?>(null)
     private var pendingOpenGeminiAfterLogin by mutableStateOf(false)
     private var voiceTargetGemini by mutableStateOf(false)
+
+    // v5.0 Flagship Premium State (Biometrics, AES-256, Per-Site, TTS, Tab Freezer, Mini Player, Subtitles, Smart AI Select, Queue, QR)
+    private var biometricVaultEnabled by mutableStateOf(false)
+    private var biometricIncognitoLockEnabled by mutableStateOf(false)
+    private var incognitoLocked by mutableStateOf(false)
+    private var vaultAes256Enabled by mutableStateOf(false)
+    private var tabFreezerEnabled by mutableStateOf(true)
+    private var bilingualSubtitlesEnabled by mutableStateOf(false)
+
+    private var showSiteSettingsSheet by mutableStateOf(false)
+    private var showDownloadQueueSheet by mutableStateOf(false)
+    private var showQrScannerSheet by mutableStateOf(false)
+    private var qrScannedValue by mutableStateOf<String?>(null)
+
+    private var readAloudEngine: ReadAloudEngine? = null
+    private var readAloudState by mutableStateOf(ReadAloudState())
+
+    private var selectedWebText by mutableStateOf("")
+    private var selectedWebTranslation by mutableStateOf<String?>(null)
+    private var isTranslatingSelection by mutableStateOf(false)
+
+    private var miniPlayerStreamUrl by mutableStateOf<String?>(null)
+    private var miniPlayerTitle by mutableStateOf("")
+    private var miniPlayerSourceTabId by mutableStateOf("")
     private var appThemePreset by mutableStateOf(AppThemePreset.LIQUID_GLASS_DARK)
     private var bottomAddressBarEnabled by mutableStateOf(false)
     private var pinnedDownloadBarEnabled by mutableStateOf(false)
@@ -579,6 +623,7 @@ class MainActivity : ComponentActivity() {
     private val audioBoostSteps = listOf(100, 150, 200, 300)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        WebView.enableSlowWholeDocumentDraw()
         super.onCreate(savedInstanceState)
 
         enableEdgeToEdge(
@@ -602,6 +647,22 @@ class MainActivity : ComponentActivity() {
         autoUpdateEnabled = AppUpdater.autoCheck(this)
         updateRepoInput = AppUpdater.repo(this)
         refreshVaultItems()
+        vaultAes256Enabled = VaultCryptoEngine.isVaultEncryptionEnabled(this)
+        readAloudEngine = ReadAloudEngine(this) { st ->
+            runOnUiThread { readAloudState = st }
+        }
+        DownloadQueueManager.onTaskCompletedCallback = { task, location ->
+            BrowserDataStore.recordDownload(
+                context = this@MainActivity,
+                fileName = task.fileName,
+                url = task.url,
+                location = location,
+                inVault = task.saveToVault
+            )
+            refreshLibraryLists()
+            if (task.saveToVault) refreshVaultItems()
+            showTransientStatus("✅ Tải nền xong: ${task.fileName}")
+        }
 
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
@@ -672,14 +733,31 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        if (biometricVaultEnabled || PrivateVaultManager.getVaultPin(this).isNotEmpty()) {
+            vaultUnlocked = false
+            activeVaultPreview = null
+        }
+        if (biometricIncognitoLockEnabled && tabs.any { it.isIncognito }) {
+            incognitoLocked = true
+        }
+    }
+
     override fun onResume() {
         super.onResume()
         refreshDefaultBrowserStatus()
-        tabs.forEach { it.webView?.onResume() }
+        val cur = tabs.firstOrNull { it.id == activeTabId }
+        cur?.webView?.onResume()
+        cur?.webView?.resumeTimers()
+        if (cur != null) cur.isFrozen = false
     }
 
     override fun onDestroy() {
         stopVoiceSearch(closeSheet = true)
+        readAloudEngine?.release()
+        readAloudEngine = null
+        VaultCryptoEngine.clearTempDecryptedCache(applicationContext)
         if (restoreTabsEnabled && !wipeOnExitEnabled) {
             BrowserDataStore.saveSessionTabs(applicationContext, tabs.toList(), activeTabId)
         }
@@ -924,10 +1002,162 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isDesktopModeEffective(tab: BrowserTab, targetUrl: String = tab.url): Boolean {
+        val siteRule = SiteSettingsManager.getRuleForUrl(this, targetUrl)
+        if (siteRule?.desktopOverride != null) return siteRule.desktopOverride
         return desktopModeGlobal ||
             tab.isDesktopSite ||
             userAgentProfile == UserAgentProfile.DESKTOP_PC ||
             ChromeAddonManager.isChromeWebStoreUrl(targetUrl)
+    }
+
+    private fun isAdBlockEffectiveForUrl(url: String): Boolean {
+        val siteRule = SiteSettingsManager.getRuleForUrl(this, url)
+        return siteRule?.adBlockOverride ?: adBlockEnabled
+    }
+
+    private fun applySiteRuleToWebView(tab: BrowserTab, targetUrl: String = tab.url) {
+        val wv = tab.webView ?: return
+        val rule = SiteSettingsManager.getRuleForUrl(this, targetUrl)
+        wv.settings.javaScriptEnabled = rule?.javascriptEnabled ?: true
+        wv.settings.textZoom = rule?.textZoomOverride ?: webTextZoom
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, rule?.cookiesEnabled ?: true)
+    }
+
+    private fun switchTabRelative(delta: Int) {
+        if (tabs.size <= 1) return
+        val idx = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
+        val nextIdx = (idx + delta + tabs.size) % tabs.size
+        selectTabById(tabs[nextIdx].id)
+        showTransientStatus("📑 Tab ${nextIdx + 1}/${tabs.size}: ${tabs[nextIdx].title.take(28)}")
+    }
+
+    private fun selectTabById(tabId: String) {
+        val target = tabs.firstOrNull { it.id == tabId } ?: return
+        activeTabId = target.id
+        target.lastActiveMs = System.currentTimeMillis()
+        if (target.isFrozen) {
+            target.webView?.onResume()
+            target.webView?.resumeTimers()
+            target.isFrozen = false
+        }
+        if (!target.isHomePage && target.webView == null) {
+            loadInputInTab(target, target.url)
+        }
+        syncWebViewVisibility()
+        if (tabFreezerEnabled) autoFreezeOldBackgroundTabs()
+    }
+
+    private fun autoFreezeOldBackgroundTabs() {
+        if (tabs.size <= 3) return
+        val now = System.currentTimeMillis()
+        tabs.forEach { tab ->
+            if (tab.id != activeTabId && !tab.isHomePage && !tab.isFrozen && !tab.isPlaying) {
+                if (now - tab.lastActiveMs > 90_000L) {
+                    tab.webView?.onPause()
+                    tab.isFrozen = true
+                }
+            }
+        }
+    }
+
+    private fun freezeAllBackgroundTabsNow() {
+        var count = 0
+        tabs.forEach { tab ->
+            if (tab.id != activeTabId && !tab.isHomePage && !tab.isFrozen && tab.webView != null) {
+                tab.webView?.onPause()
+                tab.isFrozen = true
+                count++
+            }
+        }
+        showTransientStatus(
+            if (count > 0) "❄️ Đã đóng băng $count tab nền để giải phóng RAM"
+            else "❄️ Không có tab nền nào cần đóng băng"
+        )
+    }
+
+    private fun startReadAloudActivePage() {
+        val tab = currentTab()
+        if (tab.isHomePage || tab.webView == null) {
+            showTransientStatus("Hãy mở một trang bài viết trước khi đọc bằng giọng nói")
+            return
+        }
+        tab.webView?.evaluateJavascript(GoogleAccountSyncManager.buildExtractPageContextJs()) { raw ->
+            val decoded = runCatching { org.json.JSONTokener(raw).nextValue()?.toString().orEmpty() }.getOrDefault("")
+            val json = runCatching { org.json.JSONObject(decoded) }.getOrNull()
+            val title = json?.optString("title").orEmpty().ifBlank { tab.title }
+            val text = json?.optString("text").orEmpty()
+            runOnUiThread {
+                if (text.isBlank()) {
+                    showTransientStatus("⚠️ Không trích xuất được văn bản từ trang này")
+                } else {
+                    readAloudEngine?.startReading(title, text)
+                    showTransientStatus("🔊 Đang đọc bài viết bằng giọng nói...")
+                }
+            }
+        }
+    }
+
+    private fun captureFullPageScreenshotToVault() {
+        val tab = currentTab()
+        val wv = tab.webView
+        if (tab.isHomePage || wv == null) {
+            showTransientStatus("Hãy mở trang web trước khi chụp toàn trang")
+            return
+        }
+        showTransientStatus("📸 Đang chụp toàn bộ trang web dài...")
+        val pngBytes = FullPageScreenshotHelper.captureWebViewFullPagePng(wv)
+        if (pngBytes == null) {
+            showTransientStatus("⚠️ Không thể chụp toàn trang trên website này")
+            return
+        }
+        lifecycleScope.launch {
+            val saved = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                PrivateVaultManager.saveSnapshotToVault(this@MainActivity, pngBytes)
+            }
+            refreshVaultItems()
+            showTransientStatus("✅ Đã lưu ảnh chụp toàn trang vào Kho Ẩn: ${saved.name}")
+        }
+    }
+
+    private fun launchInAppMiniPlayer(tab: BrowserTab) {
+        val candidate = tab.directMp4Url.ifBlank { tab.highestStreamUrl }
+        if (candidate.isBlank()) {
+            showTransientStatus("⚠️ Chưa bắt được luồng MP4/HLS trực tiếp — hãy bấm Phát video trước hoặc dùng PiP hệ thống")
+            return
+        }
+        runVideoJs(tab, AdBlockEngine.buildPauseAndMuteAllJs())
+        miniPlayerStreamUrl = candidate
+        miniPlayerTitle = tab.title
+        miniPlayerSourceTabId = tab.id
+        showTransientStatus("🪟 Đã thu nhỏ video nổi — bạn có thể chuyển sang tab khác!")
+    }
+
+    private fun triggerBiometricUnlockForIncognito() {
+        if (!BiometricAuthHelper.isBiometricAvailable(this)) {
+            incognitoLocked = false
+            return
+        }
+        BiometricAuthHelper.authenticate(
+            activity = this,
+            title = "Mở Khóa Tab Ẩn Danh",
+            subtitle = "Xác thực Vân tay / Khuôn mặt để tiếp tục phiên ẩn danh",
+            onSuccess = { incognitoLocked = false },
+            onError = { msg -> showTransientStatus("⚠️ $msg") }
+        )
+    }
+
+    private fun openQrScannerWithPermission() {
+        qrScannedValue = null
+        val granted = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) {
+            showQrScannerSheet = true
+        } else {
+            pendingRuntimePermCallback = { _ ->
+                showQrScannerSheet = true
+            }
+            runtimePermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+        }
     }
 
     private fun resolveUserAgentForTab(tab: BrowserTab, targetUrl: String = tab.url): String {
@@ -1597,6 +1827,7 @@ class MainActivity : ComponentActivity() {
         if (targetUrl.isEmpty()) return
         tab.url = targetUrl
         val wv = ensureWebView(tab)
+        applySiteRuleToWebView(tab, targetUrl)
         wv.settings.userAgentString = resolveUserAgentForTab(tab, targetUrl)
         wv.loadUrl(targetUrl)
         syncWebViewVisibility()
@@ -1839,6 +2070,36 @@ class MainActivity : ComponentActivity() {
                         enterVideoPip()
                     }
                 }
+
+                @JavascriptInterface
+                fun onTextSelected(rawText: String?) {
+                    val clean = rawText?.trim().orEmpty()
+                    runOnUiThread {
+                        if (clean.length >= 2) {
+                            selectedWebText = clean
+                            selectedWebTranslation = null
+                            isTranslatingSelection = false
+                        } else {
+                            selectedWebText = ""
+                            selectedWebTranslation = null
+                        }
+                    }
+                }
+
+                @JavascriptInterface
+                fun onSubtitleCue(cueText: String?) {
+                    val orig = cueText?.trim().orEmpty()
+                    if (orig.isBlank() || !bilingualSubtitlesEnabled) return
+                    lifecycleScope.launch {
+                        val vi = InlineTranslateClient.translateToVietnamese(orig)
+                        val oq = org.json.JSONObject.quote(orig)
+                        val vq = org.json.JSONObject.quote(vi)
+                        tab.webView?.evaluateJavascript(
+                            "if(window.__xbSetSubtitleVi){window.__xbSetSubtitleVi($oq,$vq);}",
+                            null
+                        )
+                    }
+                }
             }, "AndroidVideoBridge")
 
             webViewClient = object : WebViewClient() {
@@ -1851,7 +2112,7 @@ class MainActivity : ComponentActivity() {
                         view?.post { blockedAdsCount++ }
                         return AdBlockEngine.createEmptyResponse()
                     }
-                    if (adBlockEnabled) {
+                    if (isAdBlockEffectiveForUrl(tab.url)) {
                         if (AdBlockEngine.isVastOrPrerollRequest(reqUrl)) {
                             view?.post { blockedAdsCount++ }
                             return AdBlockEngine.createEmptyVastResponse()
@@ -2013,6 +2274,9 @@ class MainActivity : ComponentActivity() {
                     val desktopNow = isDesktopModeEffective(tab, url ?: tab.url)
                     view?.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
                     view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
+                    view?.evaluateJavascript(FlagshipWebScripts.buildSmartSelectionJs(), null)
+                    view?.evaluateJavascript(FlagshipWebScripts.buildBilingualSubtitleJs(bilingualSubtitlesEnabled), null)
+                    applySiteRuleToWebView(tab, url ?: tab.url)
                     if (!url.isNullOrBlank() && (url.contains("google.", ignoreCase = true) || url.contains("youtube.com", ignoreCase = true))) {
                         runCatching { CookieManager.getInstance().flush() }
                         view?.evaluateJavascript(GoogleAccountSyncManager.buildGoogleProfileDetectorJs(), null)
@@ -2608,6 +2872,18 @@ class MainActivity : ComponentActivity() {
     private fun openVaultOverlay() {
         refreshVaultItems()
         val hasPin = PrivateVaultManager.getVaultPin(this).isNotEmpty()
+        if (biometricVaultEnabled && BiometricAuthHelper.isBiometricAvailable(this)) {
+            vaultUnlocked = false
+            showVaultSheet = true
+            BiometricAuthHelper.authenticate(
+                activity = this,
+                title = "Mở Kho Ẩn XBrowser",
+                subtitle = "Chạm vân tay hoặc nhận diện khuôn mặt để mở khóa",
+                onSuccess = { vaultUnlocked = true },
+                onError = { /* Giữ màn hình nhập PIN dự phòng */ }
+            )
+            return
+        }
         vaultUnlocked = !hasPin
         showVaultSheet = true
     }
@@ -2643,6 +2919,10 @@ class MainActivity : ComponentActivity() {
         youtubeAdBlockEnabled = prefs.getBoolean("yt_adblock", true)
         desktopModeGlobal = prefs.getBoolean("desktop_global", false)
         vietnameseImeMode = VietnameseImeMode.fromCode(prefs.getString("vi_ime_mode", VietnameseImeMode.TELEX.code))
+        biometricVaultEnabled = prefs.getBoolean("bio_vault", false)
+        biometricIncognitoLockEnabled = prefs.getBoolean("bio_incognito", false)
+        tabFreezerEnabled = prefs.getBoolean("tab_freezer", true)
+        bilingualSubtitlesEnabled = prefs.getBoolean("bilingual_sub", false)
     }
 
     private fun saveCommercialUiPrefs() {
@@ -2667,6 +2947,10 @@ class MainActivity : ComponentActivity() {
             .putBoolean("yt_adblock", youtubeAdBlockEnabled)
             .putBoolean("desktop_global", desktopModeGlobal)
             .putString("vi_ime_mode", vietnameseImeMode.code)
+            .putBoolean("bio_vault", biometricVaultEnabled)
+            .putBoolean("bio_incognito", biometricIncognitoLockEnabled)
+            .putBoolean("tab_freezer", tabFreezerEnabled)
+            .putBoolean("bilingual_sub", bilingualSubtitlesEnabled)
             .apply()
     }
 
@@ -2924,7 +3208,19 @@ class MainActivity : ComponentActivity() {
             return
         }
         if (hyperDownloadState.active) {
-            showTransientStatus("Đang tải ${hyperDownloadState.fileName} (${hyperDownloadState.progressPercent}%), vui lòng chờ...")
+            val uaQ = tab.webView?.settings?.userAgentString ?: currentUserAgentString()
+            val cookieQ = if (tab.url.isNotBlank()) CookieManager.getInstance().getCookie(tab.url) else null
+            DownloadQueueManager.enqueue(
+                context = this,
+                url = targetUrl,
+                titleHint = customFileName.ifBlank { tab.title },
+                saveToVault = toVault,
+                threads = downloadThreadProfile.threads,
+                referer = tab.url,
+                userAgent = uaQ,
+                cookie = cookieQ
+            )
+            showTransientStatus("📥 Đã thêm vào Hàng Đợi Tải Nền (${DownloadQueueManager.tasks.size} tác vụ)")
             return
         }
         val profile = downloadThreadProfile
@@ -3070,6 +3366,13 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 showFindBar -> closeFindInPage()
+                showQrScannerSheet -> showQrScannerSheet = false
+                showDownloadQueueSheet -> showDownloadQueueSheet = false
+                showSiteSettingsSheet -> showSiteSettingsSheet = false
+                selectedWebText.isNotEmpty() -> {
+                    selectedWebText = ""
+                    selectedWebTranslation = null
+                }
                 showLibrarySheet -> showLibrarySheet = false
                 showVaultSheet -> closeVaultOverlay()
                 showSpeedTestSheet -> {
@@ -3375,6 +3678,48 @@ class MainActivity : ComponentActivity() {
                         IncognitoHomeDashboard(
                             onNavigate = { input -> loadInputInTab(activeTab, input) }
                         )
+                    } else if (activeTab.isIncognito && incognitoLocked) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color(0xF5070912)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.padding(24.dp)
+                            ) {
+                                Text("🕵️🔒", fontSize = 44.sp)
+                                Text(
+                                    text = "Tab Ẩn Danh Đang Được Khóa",
+                                    color = CinemaColors.Violet,
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Text(
+                                    text = "Xác thực sinh trắc học để tiếp tục xem phiên ẩn danh",
+                                    color = CinemaColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                    textAlign = TextAlign.Center
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(CinemaColors.Violet.copy(alpha = 0.22f))
+                                        .border(1.dp, CinemaColors.Violet, RoundedCornerShape(14.dp))
+                                        .clickable { triggerBiometricUnlockForIncognito() }
+                                        .padding(horizontal = 20.dp, vertical = 11.dp)
+                                ) {
+                                    Text(
+                                        text = "👆 Mở Khóa Bằng Vân Tay",
+                                        color = CinemaColors.Violet,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                        }
                     }
 
                     // Transient floating toast banner
@@ -3401,6 +3746,60 @@ class MainActivity : ComponentActivity() {
                             )
                         }
                     }
+                }
+
+                AnimatedVisibility(
+                    visible = selectedWebText.isNotBlank() && !activeTab.isHomePage
+                ) {
+                    SmartSelectionAiBar(
+                        selectedText = selectedWebText,
+                        translatedResult = selectedWebTranslation,
+                        isTranslating = isTranslatingSelection,
+                        onAskGemini = { text ->
+                            selectedWebText = ""
+                            selectedWebTranslation = null
+                            openGeminiAssistant("Hãy giải thích chi tiết bằng Tiếng Việt đoạn văn bản sau:\n\"$text\"")
+                        },
+                        onTranslate = { text ->
+                            isTranslatingSelection = true
+                            selectedWebTranslation = null
+                            lifecycleScope.launch {
+                                val vi = InlineTranslateClient.translateToVietnamese(text)
+                                isTranslatingSelection = false
+                                selectedWebTranslation = vi.ifBlank { "Không thể dịch lúc này, vui lòng thử lại." }
+                            }
+                        },
+                        onReadAloud = { text ->
+                            readAloudEngine?.startReading("Đoạn văn bản đã chọn", text)
+                        },
+                        onSearchGoogle = { text ->
+                            selectedWebText = ""
+                            selectedWebTranslation = null
+                            createNewTab(incognito = activeTab.isIncognito, initialUrl = text)
+                        },
+                        onCopy = { text ->
+                            copyTextToClipboard(text)
+                            selectedWebText = ""
+                            selectedWebTranslation = null
+                        },
+                        onDismiss = {
+                            selectedWebText = ""
+                            selectedWebTranslation = null
+                        }
+                    )
+                }
+
+                AnimatedVisibility(
+                    visible = readAloudState.active
+                ) {
+                    ReadAloudMiniBar(
+                        state = readAloudState,
+                        onTogglePlay = { readAloudEngine?.togglePlayPause() },
+                        onPrev = { readAloudEngine?.skipDelta(-1) },
+                        onNext = { readAloudEngine?.skipDelta(1) },
+                        onCycleSpeed = { readAloudEngine?.cycleSpeed() },
+                        onStop = { readAloudEngine?.stop() }
+                    )
                 }
 
                 AnimatedVisibility(
@@ -3544,7 +3943,125 @@ class MainActivity : ComponentActivity() {
                     onCopyText = { text ->
                         copyTextToClipboard(text)
                     },
+                    onQrDecoded = { qrText ->
+                        if (qrText.isNotBlank()) {
+                            activeVaultPreview = null
+                            qrScannedValue = qrText
+                            showQrScannerSheet = true
+                            showTransientStatus("✅ Đã quét mã QR từ ảnh trong Kho Ẩn!")
+                        } else {
+                            showTransientStatus("⚠️ Không tìm thấy mã QR trong ảnh này")
+                        }
+                    },
                     onClose = { activeVaultPreview = null }
+                )
+            }
+
+            // #9 In-App Draggable Mini Floating Video Player
+            val miniUrl = miniPlayerStreamUrl
+            if (!miniUrl.isNullOrBlank()) {
+                InAppMiniVideoOverlay(
+                    title = miniPlayerTitle,
+                    streamUrl = miniUrl,
+                    onExpand = {
+                        val srcId = miniPlayerSourceTabId
+                        miniPlayerStreamUrl = null
+                        if (srcId.isNotBlank()) selectTabById(srcId)
+                    },
+                    onClose = { miniPlayerStreamUrl = null }
+                )
+            }
+
+            // #3 Per-Site Permissions & Shield Overlay
+            AnimatedVisibility(
+                visible = showSiteSettingsSheet && !activeTab.isHomePage,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                val host = SiteSettingsManager.normalizeHost(activeTab.url)
+                val curRule = SiteSettingsManager.getRuleForUrl(this@MainActivity, activeTab.url)
+                    ?: SiteSettingsRule(host = host)
+                PerSiteControlsOverlay(
+                    host = host,
+                    initialRule = curRule,
+                    globalAdBlock = adBlockEnabled,
+                    globalDesktop = desktopModeGlobal || activeTab.isDesktopSite,
+                    globalTextZoom = webTextZoom,
+                    onSave = { updated ->
+                        SiteSettingsManager.saveRule(this@MainActivity, updated)
+                        showSiteSettingsSheet = false
+                        applySiteRuleToWebView(activeTab, activeTab.url)
+                        activeTab.webView?.settings?.userAgentString = resolveUserAgentForTab(activeTab, activeTab.url)
+                        activeTab.webView?.reload()
+                        showTransientStatus("✅ Đã lưu cài đặt riêng cho $host")
+                    },
+                    onReset = {
+                        SiteSettingsManager.resetRule(this@MainActivity, host)
+                        showSiteSettingsSheet = false
+                        applySiteRuleToWebView(activeTab, activeTab.url)
+                        activeTab.webView?.settings?.userAgentString = resolveUserAgentForTab(activeTab, activeTab.url)
+                        activeTab.webView?.reload()
+                        showTransientStatus("↺ Đã khôi phục mặc định cho $host")
+                    },
+                    onDismiss = { showSiteSettingsSheet = false }
+                )
+            }
+
+            // #8 Resumable Background Download Queue Overlay
+            AnimatedVisibility(
+                visible = showDownloadQueueSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                DownloadQueueOverlay(
+                    tasks = DownloadQueueManager.tasks,
+                    onPause = { id -> DownloadQueueManager.pauseTask(this@MainActivity, id) },
+                    onResume = { id -> DownloadQueueManager.resumeTask(this@MainActivity, id) },
+                    onCancel = { id -> DownloadQueueManager.cancelAndRemove(this@MainActivity, id) },
+                    onDismiss = { showDownloadQueueSheet = false }
+                )
+            }
+
+            // #12 Integrated Live Camera & Image QR Scanner Overlay
+            AnimatedVisibility(
+                visible = showQrScannerSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                QrScannerOverlay(
+                    scannedValue = qrScannedValue,
+                    onResultDetected = { value ->
+                        if (qrScannedValue != value) {
+                            qrScannedValue = value
+                        }
+                    },
+                    onPickImageQr = {
+                        qrImagePickerLauncher.launch(arrayOf("image/*"))
+                    },
+                    onOpenUrl = { url ->
+                        showQrScannerSheet = false
+                        qrScannedValue = null
+                        loadInputInTab(activeTab, url)
+                    },
+                    onCopyText = { text ->
+                        copyTextToClipboard(text)
+                    },
+                    onAskGemini = { text ->
+                        showQrScannerSheet = false
+                        qrScannedValue = null
+                        openGeminiAssistant("Hãy giải thích hoặc xử lý nội dung mã QR sau:\n$text")
+                    },
+                    onRequestCameraPermission = {
+                        pendingRuntimePermCallback = { _ ->
+                            showQrScannerSheet = false
+                            showQrScannerSheet = true
+                        }
+                        runtimePermissionLauncher.launch(arrayOf(Manifest.permission.CAMERA))
+                    },
+                    onDismiss = {
+                        showQrScannerSheet = false
+                        qrScannedValue = null
+                    }
                 )
             }
 
@@ -3788,7 +4305,8 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Chrome-style Liquid Glass Pill Omnibox
+                // Chrome-style Liquid Glass Pill Omnibox (Swipe left/right to switch tabs!)
+                var swipeAccum by androidx.compose.runtime.remember { mutableFloatStateOf(0f) }
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -3802,6 +4320,17 @@ class MainActivity : ComponentActivity() {
                             ),
                             RoundedCornerShape(pillRadius)
                         )
+                        .pointerInput(tabs.size, activeTab.id) {
+                            detectHorizontalDragGestures(
+                                onDragStart = { swipeAccum = 0f },
+                                onHorizontalDrag = { _, dragAmount -> swipeAccum += dragAmount },
+                                onDragEnd = {
+                                    if (swipeAccum > 85f) switchTabRelative(-1)
+                                    else if (swipeAccum < -85f) switchTabRelative(1)
+                                    swipeAccum = 0f
+                                }
+                            )
+                        }
                         .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -3819,6 +4348,11 @@ class MainActivity : ComponentActivity() {
                             activeTab.isHomePage -> Color(0xFF4285F4)
                             isHttps -> CinemaColors.Emerald
                             else -> CinemaColors.Gold
+                        },
+                        modifier = Modifier.clickable {
+                            if (!activeTab.isHomePage) {
+                                showSiteSettingsSheet = true
+                            }
                         }
                     )
                     Spacer(modifier = Modifier.width(8.dp))
@@ -3866,6 +4400,19 @@ class MainActivity : ComponentActivity() {
                                 .clickable {
                                     addressInput = ""
                                     omniboxSuggestions = emptyList()
+                                }
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+
+                    if (!isEditingAddress && activeTab.isHomePage) {
+                        Text(
+                            text = "📷",
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    openQrScannerWithPermission()
                                 }
                                 .padding(horizontal = 4.dp)
                         )
@@ -4218,6 +4765,27 @@ class MainActivity : ComponentActivity() {
                     ) {
                         startHyperDownload(tab, primaryDlUrl, toVault = false)
                     }
+                }
+                TurboControlButton(
+                    label = "🪟 Thu nhỏ",
+                    accent = CinemaColors.Violet
+                ) {
+                    launchInAppMiniPlayer(tab)
+                }
+                TurboControlButton(
+                    label = if (bilingualSubtitlesEnabled) "🌐 Phụ đề: Bật" else "🌐 Phụ đề",
+                    accent = if (bilingualSubtitlesEnabled) CinemaColors.Emerald else CinemaColors.TextPrimary
+                ) {
+                    bilingualSubtitlesEnabled = !bilingualSubtitlesEnabled
+                    saveCommercialUiPrefs()
+                    tab.webView?.evaluateJavascript(
+                        FlagshipWebScripts.buildBilingualSubtitleJs(bilingualSubtitlesEnabled),
+                        null
+                    )
+                    showTransientStatus(
+                        if (bilingualSubtitlesEnabled) "🌐 Đã bật Phụ đề Song ngữ AI (Việt-Anh)"
+                        else "Đã tắt Phụ đề Song ngữ"
+                    )
                 }
                 TurboControlButton(
                     label = downloadThreadProfile.shortBadge,
@@ -5156,6 +5724,27 @@ class MainActivity : ComponentActivity() {
                             onDismiss()
                             openGeminiAssistant()
                         },
+                        "📷 Quét QR" to {
+                            onDismiss()
+                            openQrScannerWithPermission()
+                        },
+                        "🔊 Đọc báo TTS" to {
+                            onDismiss()
+                            startReadAloudActivePage()
+                        },
+                        "📸 Chụp toàn trang" to {
+                            onDismiss()
+                            captureFullPageScreenshotToVault()
+                        },
+                        "🛡️ Quyền trang này" to {
+                            onDismiss()
+                            if (!activePageTab.isHomePage) showSiteSettingsSheet = true
+                            else showTransientStatus("Hãy mở một trang web trước")
+                        },
+                        "🚀 Hàng đợi tải (${DownloadQueueManager.tasks.size})" to {
+                            onDismiss()
+                            showDownloadQueueSheet = true
+                        },
                         "⚡ Đo tốc độ" to {
                             onDismiss()
                             showSpeedTestSheet = true
@@ -5710,6 +6299,60 @@ class MainActivity : ComponentActivity() {
                 }
 
                 ShieldToggleRow(
+                    title = "👆 Khóa Vân Tay / Khuôn Mặt Cho Kho Ẩn",
+                    subtitle = "Mở Kho Ẩn 1 chạm bằng sinh trắc học & tự khóa khi thoát app",
+                    checked = biometricVaultEnabled
+                ) { enabled ->
+                    biometricVaultEnabled = enabled
+                    saveCommercialUiPrefs()
+                }
+
+                ShieldToggleRow(
+                    title = "🕵️ Khóa Tab Ẩn Danh Khi Rời Ứng Dụng",
+                    subtitle = "Yêu cầu Vân tay / Khuôn mặt khi quay lại các tab Ẩn danh",
+                    checked = biometricIncognitoLockEnabled
+                ) { enabled ->
+                    biometricIncognitoLockEnabled = enabled
+                    if (!enabled) incognitoLocked = false
+                    saveCommercialUiPrefs()
+                }
+
+                ShieldToggleRow(
+                    title = "🔐 Mã Hóa Tệp Kho Ẩn (AES-256-GCM)",
+                    subtitle = "Tự động mã hóa mạnh bằng AndroidKeyStore cho tệp mới lưu vào Kho Ẩn",
+                    checked = vaultAes256Enabled
+                ) { enabled ->
+                    vaultAes256Enabled = enabled
+                    VaultCryptoEngine.setVaultEncryptionEnabled(this@MainActivity, enabled)
+                    showTransientStatus(
+                        if (enabled) "🔐 Đã bật mã hóa AES-256-GCM cho Kho Ẩn"
+                        else "Đã tắt tự động mã hóa AES-256 cho tệp mới"
+                    )
+                }
+
+                ShieldToggleRow(
+                    title = "❄️ Tiết Kiệm RAM Thông Minh (Tab Freezer)",
+                    subtitle = "Tự đóng băng tab nền lâu không mở để giảm RAM & pin",
+                    checked = tabFreezerEnabled
+                ) { enabled ->
+                    tabFreezerEnabled = enabled
+                    saveCommercialUiPrefs()
+                }
+
+                ShieldToggleRow(
+                    title = "🌐 Phụ Đề Song Ngữ AI Trên Video (Việt-Anh)",
+                    subtitle = "Tự bắt phụ đề YouTube / .vtt và dịch sang Tiếng Việt trực tiếp",
+                    checked = bilingualSubtitlesEnabled
+                ) { enabled ->
+                    bilingualSubtitlesEnabled = enabled
+                    saveCommercialUiPrefs()
+                    currentTab().webView?.evaluateJavascript(
+                        FlagshipWebScripts.buildBilingualSubtitleJs(enabled),
+                        null
+                    )
+                }
+
+                ShieldToggleRow(
                     title = "🖥 Luôn Truy Cập Trang Máy Tính (PC)",
                     subtitle = "Tự động giả lập Chrome Desktop + khung nhìn PC 1280px cho mọi website",
                     checked = desktopModeGlobal
@@ -6203,6 +6846,9 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun TabSwitcherOverlay(onDismiss: () -> Unit) {
+        var groupFilter by androidx.compose.runtime.remember { mutableStateOf<TabGroupColor?>(null) }
+        val visibleTabs = if (groupFilter == null) tabs.toList() else tabs.filter { it.groupColor == groupFilter }
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -6218,7 +6864,7 @@ class MainActivity : ComponentActivity() {
                     .border(1.dp, CinemaColors.Border, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .clickable(enabled = false) {}
                     .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -6231,7 +6877,17 @@ class MainActivity : ComponentActivity() {
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.SurfaceHigh)
+                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .clickable { freezeAllBackgroundTabsNow() }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                        ) {
+                            Text("❄️", fontSize = 12.sp)
+                        }
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
@@ -6279,10 +6935,49 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
+                // Tab Group Filter Strip
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val allSelected = groupFilter == null
+                    Text(
+                        text = "Tất cả (${tabs.size})",
+                        color = if (allSelected) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (allSelected) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
+                            .border(1.dp, if (allSelected) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(9.dp))
+                            .clickable { groupFilter = null }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                    TabGroupColor.entries.filter { it != TabGroupColor.NONE }.forEach { grp ->
+                        val cnt = tabs.count { it.groupColor == grp }
+                        val sel = groupFilter == grp
+                        val col = Color(grp.colorHex)
+                        Text(
+                            text = "${grp.icon} ${grp.label}${if (cnt > 0) " ($cnt)" else ""}",
+                            color = if (sel) col else CinemaColors.TextSecondary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (sel) col.copy(alpha = 0.18f) else CinemaColors.BgAmoled)
+                                .border(1.dp, if (sel) col else CinemaColors.Border, RoundedCornerShape(9.dp))
+                                .clickable { groupFilter = if (sel) null else grp }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                }
+
                 HorizontalDivider(color = CinemaColors.Border)
 
                 // Chrome-Style 2-Column Liquid Glass Tab Grid
-                val gridRows = ((tabs.size + 1) / 2).coerceAtLeast(1)
+                val gridRows = ((visibleTabs.size + 1) / 2).coerceAtLeast(1)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -6291,10 +6986,12 @@ class MainActivity : ComponentActivity() {
                         .fillMaxWidth()
                         .height((gridRows * 124).coerceIn(130, 380).dp)
                 ) {
-                    items(tabs, key = { it.id }) { tab ->
+                    items(visibleTabs, key = { it.id }) { tab ->
                         val isSelected = tab.id == activeTabId
                         val cardRadius = (CinemaColors.glassCornerDp - 4).coerceAtLeast(12).dp
+                        val grpColor = Color(tab.groupColor.colorHex)
                         val accent = when {
+                            tab.groupColor != TabGroupColor.NONE -> grpColor
                             tab.isIncognito -> CinemaColors.Violet
                             isSelected -> CinemaColors.glassTintColor
                             else -> CinemaColors.Border
@@ -6302,20 +6999,16 @@ class MainActivity : ComponentActivity() {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(114.dp)
+                                .height(118.dp)
                                 .clip(RoundedCornerShape(cardRadius))
                                 .background(CinemaColors.glassCardBrush(elevated = isSelected))
                                 .border(
                                     if (isSelected) 1.6.dp else 1.dp,
-                                    CinemaColors.glassBorderBrush(accentOverride = if (isSelected || tab.isIncognito) accent else null),
+                                    CinemaColors.glassBorderBrush(accentOverride = if (isSelected || tab.isIncognito || tab.groupColor != TabGroupColor.NONE) accent else null),
                                     RoundedCornerShape(cardRadius)
                                 )
                                 .clickable {
-                                    activeTabId = tab.id
-                                    if (!tab.isHomePage && tab.webView == null) {
-                                        loadInputInTab(tab, tab.url)
-                                    }
-                                    syncWebViewVisibility()
+                                    selectTabById(tab.id)
                                     onDismiss()
                                 }
                                 .padding(10.dp),
@@ -6327,7 +7020,7 @@ class MainActivity : ComponentActivity() {
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = (if (tab.isIncognito) "🕵️ " else "") + tab.title.ifBlank { if (tab.isIncognito) "Ẩn danh" else "Tab Mới" },
+                                    text = (if (tab.isFrozen) "❄️ " else "") + (if (tab.isIncognito) "🕵️ " else "") + tab.title.ifBlank { if (tab.isIncognito) "Ẩn danh" else "Tab Mới" },
                                     color = if (tab.isIncognito) CinemaColors.Violet else CinemaColors.TextPrimary,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -6347,20 +7040,31 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                if (tab.hasVideo) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = "🎬 Đang có video",
-                                        color = CinemaColors.Emerald,
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        text = "${tab.groupColor.icon} ${tab.groupColor.label}",
+                                        color = grpColor,
+                                        fontSize = 9.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(grpColor.copy(alpha = 0.14f))
+                                            .clickable { tab.groupColor = tab.groupColor.next() }
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
                                     )
+                                    if (tab.hasVideo) {
+                                        Text("🎬 Video", color = CinemaColors.Emerald, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                    }
                                 }
                                 Text(
                                     text = if (tab.isHomePage) (if (tab.isIncognito) "Tab ẩn danh mới" else "Trang chủ Google")
                                     else AdBlockEngine.extractBaseDomain(tab.url).ifBlank { tab.url },
                                     color = CinemaColors.TextMuted,
                                     fontSize = 11.sp,
-                                    maxLines = 2,
+                                    maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
@@ -7329,7 +8033,7 @@ class MainActivity : ComponentActivity() {
 
                 HorizontalDivider(color = CinemaColors.Border)
 
-                if (!vaultUnlocked && savedPin.isNotEmpty()) {
+                if (!vaultUnlocked && (savedPin.isNotEmpty() || biometricVaultEnabled)) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -7341,11 +8045,36 @@ class MainActivity : ComponentActivity() {
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text(
-                            text = "🔒 Nhập Mã PIN 4 Số Để Mở Kho Ẩn",
+                            text = "🔒 Mở Khóa Kho Ẩn (Vân Tay / PIN 4 Số)",
                             color = CinemaColors.TextPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold
                         )
+                        if (BiometricAuthHelper.isBiometricAvailable(this@MainActivity)) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(CinemaColors.Cyan.copy(alpha = 0.18f))
+                                    .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(11.dp))
+                                    .clickable {
+                                        BiometricAuthHelper.authenticate(
+                                            activity = this@MainActivity,
+                                            title = "Mở Khóa Kho Ẩn XBrowser",
+                                            subtitle = "Xác thực vân tay hoặc khuôn mặt",
+                                            onSuccess = { vaultUnlocked = true },
+                                            onError = { msg -> showTransientStatus("⚠️ $msg") }
+                                        )
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "👆 Mở Khóa Bằng Vân Tay / Khuôn Mặt",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             repeat(4) { idx ->
                                 Box(
@@ -7444,6 +8173,26 @@ class MainActivity : ComponentActivity() {
                                 .border(1.dp, CinemaColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
                                 .clickable { showPinSetup = !showPinSetup }
                                 .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                        Text(
+                            text = "🔐 AES",
+                            color = if (vaultAes256Enabled) CinemaColors.Cyan else CinemaColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (vaultAes256Enabled) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
+                                .border(1.dp, if (vaultAes256Enabled) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    vaultAes256Enabled = true
+                                    VaultCryptoEngine.setVaultEncryptionEnabled(this@MainActivity, true)
+                                    lifecycleScope.launch {
+                                        val encrypted = PrivateVaultManager.encryptAllVaultItems(this@MainActivity)
+                                        refreshVaultItems()
+                                        showTransientStatus("🔐 Đã bật AES-256-GCM & mã hóa $encrypted tệp Kho Ẩn!")
+                                    }
+                                }
+                                .padding(horizontal = 9.dp, vertical = 8.dp)
                         )
                     }
 
@@ -7637,7 +8386,7 @@ class MainActivity : ComponentActivity() {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${item.kind.label} • ${formatByteSize(item.sizeBytes)}",
+                                            text = "${item.kind.label}${if (item.isEncrypted) " • 🔐 AES-256" else ""} • ${formatByteSize(item.sizeBytes)}",
                                             color = CinemaColors.TextMuted,
                                             fontSize = 10.sp
                                         )
@@ -10262,7 +11011,19 @@ class MainActivity : ComponentActivity() {
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 )
 
-                // Downloads Manager Shortcut
+                // Downloads Manager & Background Queue Shortcuts
+                Text(
+                    text = "🚀 Hàng đợi (${DownloadQueueManager.tasks.size})",
+                    color = CinemaColors.Gold,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                        .border(1.dp, CinemaColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
+                        .clickable { showDownloadQueueSheet = true }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                )
                 Text(
                     text = "📥 Tải xuống (${downloadsList.size})",
                     color = CinemaColors.Cyan,
