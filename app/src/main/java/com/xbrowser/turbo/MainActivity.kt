@@ -498,6 +498,13 @@ class MainActivity : ComponentActivity() {
     private var showGoogleSyncSheet by mutableStateOf(false)
     private var googleSyncProfile by mutableStateOf(GoogleSyncProfile())
     private var isGoogleSyncing by mutableStateOf(false)
+    private var showGeminiSheet by mutableStateOf(false)
+    private var geminiWebView: WebView? = null
+    private var geminiIsLoading by mutableStateOf(false)
+    private var geminiProgress by mutableIntStateOf(0)
+    private var pendingGeminiPrompt by mutableStateOf<String?>(null)
+    private var pendingOpenGeminiAfterLogin by mutableStateOf(false)
+    private var voiceTargetGemini by mutableStateOf(false)
     private var appThemePreset by mutableStateOf(AppThemePreset.LIQUID_GLASS_DARK)
     private var bottomAddressBarEnabled by mutableStateOf(false)
     private var pinnedDownloadBarEnabled by mutableStateOf(false)
@@ -669,6 +676,14 @@ class MainActivity : ComponentActivity() {
             BrowserDataStore.saveSessionTabs(applicationContext, tabs.toList(), activeTabId)
         }
         val allWebViews = tabs.mapNotNull { it.webView }
+        geminiWebView?.let { gw ->
+            (gw.parent as? ViewGroup)?.removeView(gw)
+            runCatching {
+                gw.stopLoading()
+                gw.destroy()
+            }
+        }
+        geminiWebView = null
         tabs.forEach { tab ->
             tab.webView?.let { wv ->
                 (wv.parent as? ViewGroup)?.removeView(wv)
@@ -1030,7 +1045,160 @@ class MainActivity : ComponentActivity() {
 
     private fun signOutGoogleSession() {
         googleSyncProfile = GoogleAccountSyncManager.signOutGoogleAccount(this)
+        geminiWebView?.let { gw ->
+            (gw.parent as? ViewGroup)?.removeView(gw)
+            runCatching { gw.destroy() }
+        }
+        geminiWebView = null
+        showGeminiSheet = false
         showTransientStatus("👋 Đã đăng xuất Tài khoản Google trên XBrowser")
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun ensureGeminiWebView(): WebView {
+        geminiWebView?.let { return it }
+        val gw = WebView(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT
+            )
+            setBackgroundColor(AndroidColor.parseColor("#0B0E17"))
+            setLayerType(View.LAYER_TYPE_HARDWARE, null)
+            settings.apply {
+                javaScriptEnabled = true
+                domStorageEnabled = true
+                mediaPlaybackRequiresUserGesture = false
+                useWideViewPort = true
+                loadWithOverviewMode = true
+                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                cacheMode = WebSettings.LOAD_DEFAULT
+                textZoom = webTextZoom
+                userAgentString = GoogleAccountSyncManager.toGoogleSafeMobileUserAgent(mobileDefaultUserAgent)
+            }
+            CookieManager.getInstance().setAcceptCookie(true)
+            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
+            webViewClient = object : WebViewClient() {
+                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                    super.onPageStarted(view, url, favicon)
+                    geminiIsLoading = true
+                }
+
+                override fun onPageFinished(view: WebView?, url: String?) {
+                    super.onPageFinished(view, url)
+                    geminiIsLoading = false
+                    geminiProgress = 100
+                    runCatching { CookieManager.getInstance().flush() }
+                    view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
+                    val queued = pendingGeminiPrompt
+                    if (!queued.isNullOrBlank() && url?.contains("gemini.google.", ignoreCase = true) == true) {
+                        pendingGeminiPrompt = null
+                        view?.evaluateJavascript(
+                            GoogleAccountSyncManager.buildGeminiPromptInjectJs(queued, autoSubmit = true),
+                            null
+                        )
+                    }
+                }
+            }
+
+            webChromeClient = object : WebChromeClient() {
+                override fun onProgressChanged(view: WebView?, newProgress: Int) {
+                    geminiProgress = newProgress
+                }
+
+                override fun onShowFileChooser(
+                    webView: WebView?,
+                    filePathCallback: ValueCallback<Array<Uri>>?,
+                    fileChooserParams: FileChooserParams?
+                ): Boolean {
+                    pendingFilePathCallback?.onReceiveValue(null)
+                    pendingFilePathCallback = filePathCallback
+                    val intent = runCatching { fileChooserParams?.createIntent() }.getOrNull()
+                        ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                        }
+                    return runCatching {
+                        fileChooserLauncher.launch(intent)
+                        true
+                    }.getOrElse {
+                        pendingFilePathCallback?.onReceiveValue(null)
+                        pendingFilePathCallback = null
+                        false
+                    }
+                }
+            }
+            loadUrl(GoogleAccountSyncManager.GOOGLE_GEMINI_URL)
+        }
+        geminiWebView = gw
+        return gw
+    }
+
+    private fun openGeminiAssistant(initialPrompt: String? = null) {
+        val signedIn = googleSyncProfile.isSignedIn || GoogleAccountSyncManager.hasGoogleAuthCookie()
+        if (!signedIn) {
+            pendingOpenGeminiAfterLogin = true
+            if (!initialPrompt.isNullOrBlank()) pendingGeminiPrompt = initialPrompt
+            openGoogleSignInFlow()
+            showTransientStatus("🔐 Đăng nhập Google để gọi AI Gemini tự động...")
+            return
+        }
+        if (!googleSyncProfile.isSignedIn) {
+            updateGoogleSyncProfile(googleSyncProfile.copy(isSignedIn = true))
+        }
+        showShieldSheet = false
+        showGoogleSyncSheet = false
+        val gw = ensureGeminiWebView()
+        showGeminiSheet = true
+        if (!initialPrompt.isNullOrBlank()) {
+            copyTextToClipboard(initialPrompt)
+            val curUrl = gw.url.orEmpty()
+            if (curUrl.contains("gemini.google.", ignoreCase = true) && !geminiIsLoading) {
+                gw.evaluateJavascript(
+                    GoogleAccountSyncManager.buildGeminiPromptInjectJs(initialPrompt, autoSubmit = true),
+                    null
+                )
+            } else {
+                pendingGeminiPrompt = initialPrompt
+                if (!curUrl.contains("gemini.google.", ignoreCase = true)) {
+                    gw.loadUrl(GoogleAccountSyncManager.GOOGLE_GEMINI_URL)
+                }
+            }
+            showTransientStatus("✨ Đang gửi yêu cầu tới AI Gemini...")
+        }
+    }
+
+    private fun sendActivePageToGemini(mode: String) {
+        val tab = currentTab()
+        if (tab.isHomePage || tab.url.isBlank()) {
+            showTransientStatus("Hãy mở một trang web trước khi gửi sang Gemini")
+            return
+        }
+        val wv = tab.webView
+        if (wv == null) {
+            openGeminiAssistant(
+                if (mode == "translate") "Hãy dịch và giải thích nội dung trang: ${tab.url}"
+                else "Hãy tóm tắt ngắn gọn bằng Tiếng Việt trang web: ${tab.url}"
+            )
+            return
+        }
+        wv.evaluateJavascript(GoogleAccountSyncManager.buildExtractPageContextJs()) { rawResult ->
+            val decoded = runCatching {
+                org.json.JSONTokener(rawResult).nextValue()?.toString().orEmpty()
+            }.getOrDefault("")
+            val json = runCatching { org.json.JSONObject(decoded) }.getOrNull()
+            val title = json?.optString("title").orEmpty().ifBlank { tab.title }
+            val url = json?.optString("url").orEmpty().ifBlank { tab.url }
+            val excerpt = json?.optString("text").orEmpty()
+            val prompt = if (mode == "translate") {
+                "Hãy dịch sang Tiếng Việt và giải thích các ý chính của trang sau:\nTiêu đề: $title\nLink: $url\n\nNội dung trích xuất:\n$excerpt"
+            } else {
+                "Hãy tóm tắt ngắn gọn, rõ ràng bằng Tiếng Việt các ý chính của trang web sau:\nTiêu đề: $title\nLink: $url\n\nNội dung trích xuất:\n$excerpt"
+            }
+            runOnUiThread {
+                openGeminiAssistant(prompt)
+            }
+        }
     }
 
     private fun toggleDesktopSiteForTab(tab: BrowserTab) {
@@ -1338,8 +1506,21 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun executeVoiceSearchQuery(spoken: String) {
-        val target = resolveVoiceSpokenInput(spoken)
-        showTransientStatus("🎤 \"$spoken\"")
+        val clean = spoken.trim()
+        val low = clean.lowercase()
+        val geminiPrefix = listOf("hỏi gemini ", "gọi gemini ", "gemini ", "ask gemini ")
+            .firstOrNull { low.startsWith(it) }
+        if (voiceTargetGemini || geminiPrefix != null || low == "mở gemini" || low == "gọi gemini" || low == "gemini") {
+            voiceTargetGemini = false
+            val prompt = if (geminiPrefix != null) clean.substring(geminiPrefix.length).trim()
+            else if (low == "mở gemini" || low == "gọi gemini" || low == "gemini") null
+            else clean
+            showTransientStatus("✨ Gọi AI Gemini: \"${prompt ?: "Mở trợ lý"}\"")
+            openGeminiAssistant(prompt)
+            return
+        }
+        val target = resolveVoiceSpokenInput(clean)
+        showTransientStatus("🎤 \"$clean\"")
         loadInputInTab(currentTab(), target)
     }
 
@@ -1627,7 +1808,11 @@ class MainActivity : ComponentActivity() {
                         )
                         googleSyncProfile = updated
                         if (!prevEmail.equals(cleanEmail, ignoreCase = true)) {
-                            showTransientStatus("✅ Đã kết nối Tài khoản Google: $cleanEmail")
+                            showTransientStatus("✅ Đã kết nối Tài khoản Google: $cleanEmail — Đã mở khóa ✨ AI Gemini")
+                        }
+                        if (pendingOpenGeminiAfterLogin) {
+                            pendingOpenGeminiAfterLogin = false
+                            openGeminiAssistant(pendingGeminiPrompt)
                         }
                     }
                 }
@@ -1825,6 +2010,10 @@ class MainActivity : ComponentActivity() {
                         view?.evaluateJavascript(GoogleAccountSyncManager.buildGoogleProfileDetectorJs(), null)
                         if (!googleSyncProfile.isSignedIn && GoogleAccountSyncManager.hasGoogleAuthCookie()) {
                             updateGoogleSyncProfile(googleSyncProfile.copy(isSignedIn = true))
+                            if (pendingOpenGeminiAfterLogin) {
+                                pendingOpenGeminiAfterLogin = false
+                                openGeminiAssistant(pendingGeminiPrompt)
+                            }
                         }
                     }
                     if (tab.colorPreset != VideoColorPreset.NATURAL) {
@@ -2853,6 +3042,14 @@ class MainActivity : ComponentActivity() {
                     showSpeedTestSheet = false
                 }
                 showGoogleSyncSheet -> showGoogleSyncSheet = false
+                showGeminiSheet -> {
+                    val gw = geminiWebView
+                    if (gw != null && gw.canGoBack()) {
+                        gw.goBack()
+                    } else {
+                        showGeminiSheet = false
+                    }
+                }
                 showThemeAddonsSheet -> showThemeAddonsSheet = false
                 showStreamSheet -> showStreamSheet = false
                 showUpdateSheet -> showUpdateSheet = false
@@ -3302,6 +3499,33 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            // AI Gemini Assistant Overlay (auto-unlocked when signed into Google)
+            AnimatedVisibility(
+                visible = showGeminiSheet,
+                enter = fadeIn() + slideInVertically { it / 4 },
+                exit = fadeOut() + slideOutVertically { it / 4 }
+            ) {
+                GeminiAiOverlay(
+                    activeTab = activeTab,
+                    onSummarizePage = { sendActivePageToGemini("summarize") },
+                    onTranslatePage = { sendActivePageToGemini("translate") },
+                    onVoiceAsk = {
+                        voiceTargetGemini = true
+                        startVoiceSearch()
+                    },
+                    onOpenInFullTab = {
+                        showGeminiSheet = false
+                        val url = geminiWebView?.url?.takeIf { it.startsWith("http") }
+                            ?: GoogleAccountSyncManager.GOOGLE_GEMINI_URL
+                        loadInputInTab(activeTab, url)
+                    },
+                    onReload = {
+                        geminiWebView?.reload()
+                    },
+                    onDismiss = { showGeminiSheet = false }
+                )
+            }
+
             // Google Account & Cloud Sync Overlay
             AnimatedVisibility(
                 visible = showGoogleSyncSheet,
@@ -3606,10 +3830,28 @@ class MainActivity : ComponentActivity() {
                                 isEditingAddress = false
                                 omniboxSuggestions = emptyList()
                                 focusManager.clearFocus()
+                                voiceTargetGemini = false
                                 startVoiceSearch()
                             }
                             .padding(horizontal = 4.dp)
                     )
+
+                    if (googleSyncProfile.isSignedIn && googleSyncProfile.geminiAiEnabled && !isEditingAddress) {
+                        Text(
+                            text = "✨",
+                            fontSize = 14.sp,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(Color(0xFF4285F4).copy(alpha = 0.2f))
+                                .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+                                .clickable {
+                                    focusManager.clearFocus()
+                                    openGeminiAssistant()
+                                }
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                    }
 
                     if (!activeTab.isHomePage && !isEditingAddress) {
                         val isDesktopActive = isDesktopModeEffective(activeTab)
@@ -4216,6 +4458,30 @@ class MainActivity : ComponentActivity() {
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                        if (googleSyncProfile.isSignedIn && googleSyncProfile.geminiAiEnabled) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            listOf(
+                                                Color(0xFF4285F4).copy(alpha = 0.28f),
+                                                Color(0xFF8B5CF6).copy(alpha = 0.28f)
+                                            )
+                                        )
+                                    )
+                                    .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.7f), RoundedCornerShape(18.dp))
+                                    .clickable { openGeminiAssistant() }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = "✨ Gemini",
+                                    color = Color(0xFFC4B5FD),
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
                         }
                         val acctInitial = when {
                             googleSyncProfile.displayName.isNotBlank() -> googleSyncProfile.displayName.first().uppercase()
@@ -4834,7 +5100,12 @@ class MainActivity : ComponentActivity() {
                     val toolItems = listOf(
                         "🎤 Giọng nói" to {
                             onDismiss()
+                            voiceTargetGemini = false
                             startVoiceSearch()
+                        },
+                        "✨ AI Gemini" to {
+                            onDismiss()
+                            openGeminiAssistant()
                         },
                         "⚡ Đo tốc độ" to {
                             onDismiss()
@@ -9695,6 +9966,11 @@ class MainActivity : ComponentActivity() {
                     fontWeight = FontWeight.Bold
                 )
                 ShieldToggleRow(
+                    title = "✨ Gọi Nhanh AI Gemini Khi Đăng Nhập Google",
+                    subtitle = "Tự hiển thị nút ✨ Gemini trên thanh địa chỉ & Trang chủ để hỏi/tóm tắt trang tức thì",
+                    checked = profile.geminiAiEnabled
+                ) { onUpdateProfile(profile.copy(geminiAiEnabled = it)) }
+                ShieldToggleRow(
                     title = "⚡ Tự Động Đồng Bộ Khi Thay Đổi",
                     subtitle = "Tự cập nhật tệp Google Drive đã liên kết khi lưu dấu trang hoặc lối tắt",
                     checked = profile.autoSyncEnabled
@@ -9739,6 +10015,7 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val googleLinks = listOf(
+                        "✨ Gọi AI Gemini" to "__OPEN_GEMINI__",
                         "🔑 Mật khẩu Google" to GoogleAccountSyncManager.GOOGLE_PASSWORDS_URL,
                         "☁️ Google Drive" to GoogleAccountSyncManager.GOOGLE_DRIVE_URL,
                         "🕒 Hoạt động Google" to GoogleAccountSyncManager.GOOGLE_ACTIVITY_URL,
@@ -9748,9 +10025,20 @@ class MainActivity : ComponentActivity() {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(CinemaColors.BgAmoled)
-                                .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                .clickable { onOpenGoogleService(url) }
+                                .background(
+                                    if (url == "__OPEN_GEMINI__") Color(0xFF8B5CF6).copy(alpha = 0.22f)
+                                    else CinemaColors.BgAmoled
+                                )
+                                .border(
+                                    1.dp,
+                                    if (url == "__OPEN_GEMINI__") Color(0xFF8B5CF6)
+                                    else Color(0xFF4285F4).copy(alpha = 0.45f),
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .clickable {
+                                    if (url == "__OPEN_GEMINI__") openGeminiAssistant()
+                                    else onOpenGoogleService(url)
+                                }
                                 .padding(horizontal = 11.dp, vertical = 8.dp)
                         ) {
                             Text(
@@ -9991,6 +10279,204 @@ class MainActivity : ComponentActivity() {
                             .padding(horizontal = 10.dp, vertical = 7.dp)
                     )
                 }
+            }
+        }
+    }
+
+    @Composable
+    private fun GeminiAiOverlay(
+        activeTab: BrowserTab,
+        onSummarizePage: () -> Unit,
+        onTranslatePage: () -> Unit,
+        onVoiceAsk: () -> Unit,
+        onOpenInFullTab: () -> Unit,
+        onReload: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val gw = androidx.compose.runtime.remember { ensureGeminiWebView() }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .fillMaxSize(0.9f)
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .background(CinemaColors.Surface)
+                    .border(
+                        1.dp,
+                        Brush.horizontalGradient(listOf(Color(0xFF4285F4), Color(0xFF8B5CF6), CinemaColors.Cyan)),
+                        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+                    )
+                    .clickable(enabled = false) {}
+            ) {
+                // Header
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CinemaColors.glassCardBrush(elevated = true))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "✨ Gemini AI",
+                            color = Color(0xFFC4B5FD),
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        if (googleSyncProfile.email.isNotBlank()) {
+                            Text(
+                                text = googleSyncProfile.email.substringBefore("@"),
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 10.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "↻",
+                            color = CinemaColors.Cyan,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { onReload() }
+                                .padding(horizontal = 4.dp)
+                        )
+                        Text(
+                            text = "⛶ Tab",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(8.dp))
+                                .clickable { onOpenInFullTab() }
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        )
+                        Text(
+                            text = "Đóng",
+                            color = CinemaColors.Cyan,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clickable { onDismiss() }
+                                .padding(horizontal = 4.dp)
+                        )
+                    }
+                }
+
+                // Quick Context Action Strip (Summarize / Translate / Voice Ask)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(CinemaColors.BgAmoled.copy(alpha = 0.88f))
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (!activeTab.isHomePage) {
+                        Text(
+                            text = "📄 Tóm tắt trang này",
+                            color = CinemaColors.Cyan,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(CinemaColors.Cyan.copy(alpha = 0.14f))
+                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                .clickable { onSummarizePage() }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                        Text(
+                            text = "🌐 Dịch & Giải thích",
+                            color = CinemaColors.Emerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.14f))
+                                .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.5f), RoundedCornerShape(9.dp))
+                                .clickable { onTranslatePage() }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        )
+                    }
+                    Text(
+                        text = "🎤 Hỏi giọng nói",
+                        color = Color(0xFFC4B5FD),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(Color(0xFF8B5CF6).copy(alpha = 0.18f))
+                            .border(1.dp, Color(0xFF8B5CF6).copy(alpha = 0.55f), RoundedCornerShape(9.dp))
+                            .clickable { onVoiceAsk() }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    )
+                }
+
+                if (geminiIsLoading && geminiProgress in 1..99) {
+                    LinearProgressIndicator(
+                        progress = { geminiProgress / 100f },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.5.dp),
+                        color = Color(0xFF8B5CF6),
+                        trackColor = Color.Transparent
+                    )
+                }
+
+                // Persistent Gemini WebView sharing logged-in Google Account cookies
+                AndroidView(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    factory = { ctx ->
+                        FrameLayout(ctx).apply {
+                            (gw.parent as? ViewGroup)?.removeView(gw)
+                            addView(
+                                gw,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    },
+                    update = { host ->
+                        if (gw.parent !== host) {
+                            (gw.parent as? ViewGroup)?.removeView(gw)
+                            host.removeAllViews()
+                            host.addView(
+                                gw,
+                                FrameLayout.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT,
+                                    ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                            )
+                        }
+                    }
+                )
             }
         }
     }

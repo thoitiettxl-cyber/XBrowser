@@ -12,8 +12,8 @@ android {
         applicationId = "com.xbrowser.turbo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 22
-        versionName = "4.5.1"
+        versionCode = 23
+        versionName = "4.6.0"
     }
 
     buildTypes {

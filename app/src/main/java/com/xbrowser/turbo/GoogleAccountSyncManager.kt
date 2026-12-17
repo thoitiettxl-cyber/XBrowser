@@ -25,7 +25,8 @@ data class GoogleSyncProfile(
     val syncSpeedDials: Boolean = true,
     val syncHistory: Boolean = true,
     val syncAddons: Boolean = true,
-    val syncSettings: Boolean = true
+    val syncSettings: Boolean = true,
+    val geminiAiEnabled: Boolean = true
 )
 
 data class GoogleSyncRestoreReport(
@@ -55,6 +56,7 @@ object GoogleAccountSyncManager {
     const val GOOGLE_DRIVE_URL = "https://drive.google.com/"
     const val GOOGLE_ACTIVITY_URL = "https://myactivity.google.com/"
     const val GOOGLE_BOOKMARKS_URL = "https://www.google.com/bookmarks/"
+    const val GOOGLE_GEMINI_URL = "https://gemini.google.com/app"
 
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -74,7 +76,8 @@ object GoogleAccountSyncManager {
             syncSpeedDials = p.getBoolean("sync_speed_dials", true),
             syncHistory = p.getBoolean("sync_history", true),
             syncAddons = p.getBoolean("sync_addons", true),
-            syncSettings = p.getBoolean("sync_settings", true)
+            syncSettings = p.getBoolean("sync_settings", true),
+            geminiAiEnabled = p.getBoolean("gemini_ai_enabled", true)
         )
     }
 
@@ -93,6 +96,7 @@ object GoogleAccountSyncManager {
             .putBoolean("sync_history", profile.syncHistory)
             .putBoolean("sync_addons", profile.syncAddons)
             .putBoolean("sync_settings", profile.syncSettings)
+            .putBoolean("gemini_ai_enabled", profile.geminiAiEnabled)
             .apply()
     }
 
@@ -138,6 +142,8 @@ object GoogleAccountSyncManager {
             low.contains("takeout.google.") ||
             low.contains("drive.google.") ||
             low.contains("mail.google.") ||
+            low.contains("gemini.google.") ||
+            low.contains("aistudio.google.") ||
             low.contains("accounts.youtube.com")
     }
 
@@ -538,4 +544,66 @@ object GoogleAccountSyncManager {
             } catch (e) {}
         })();
     """.trimIndent()
+
+    /**
+     * Trích xuất tiêu đề, URL và nội dung chữ trang hiện tại để gửi nhanh sang AI Gemini (chỉ đọc DOM).
+     */
+    fun buildExtractPageContextJs(): String = """
+        (function() {
+            try {
+                var title = (document.title || '').trim();
+                var url = location.href || '';
+                var rawText = (document.body && document.body.innerText) ? document.body.innerText : '';
+                var cleanText = rawText.replace(/\s+/g, ' ').trim().slice(0, 3200);
+                return JSON.stringify({ title: title, url: url, text: cleanText });
+            } catch (e) {
+                return JSON.stringify({ title: '', url: location.href || '', text: '' });
+            }
+        })();
+    """.trimIndent()
+
+    /**
+     * Điền câu hỏi/ngữ cảnh vào ô nhập của Gemini Web và tự động gửi (100% TrustedHTML-safe, không dùng innerHTML).
+     */
+    fun buildGeminiPromptInjectJs(prompt: String, autoSubmit: Boolean = true): String {
+        val escaped = JSONObject.quote(prompt)
+        val submitFlag = if (autoSubmit) "true" else "false"
+        return """
+            (function() {
+                try {
+                    var promptText = $escaped;
+                    var shouldSend = $submitFlag;
+                    var attempts = 0;
+                    function tryFill() {
+                        attempts++;
+                        var editor = document.querySelector('rich-textarea .ql-editor[contenteditable="true"], .ql-editor[contenteditable="true"], div[contenteditable="true"][role="textbox"], textarea[aria-label*="Gemini"], textarea');
+                        if (!editor) {
+                            if (attempts < 24) setTimeout(tryFill, 350);
+                            return;
+                        }
+                        editor.focus();
+                        if (editor.tagName === 'TEXTAREA' || editor.tagName === 'INPUT') {
+                            editor.value = promptText;
+                        } else {
+                            while (editor.firstChild) editor.removeChild(editor.firstChild);
+                            var p = document.createElement('p');
+                            p.textContent = promptText;
+                            editor.appendChild(p);
+                        }
+                        editor.dispatchEvent(new Event('input', { bubbles: true }));
+                        editor.dispatchEvent(new Event('change', { bubbles: true }));
+                        if (shouldSend) {
+                            setTimeout(function() {
+                                var sendBtn = document.querySelector('button[aria-label*="Send"], button[aria-label*="Gửi"], button.send-button, button[mattooltip*="Send"], button[mattooltip*="Gửi"]');
+                                if (sendBtn && !sendBtn.disabled) {
+                                    sendBtn.click();
+                                }
+                            }, 320);
+                        }
+                    }
+                    tryFill();
+                } catch (e) {}
+            })();
+        """.trimIndent()
+    }
 }

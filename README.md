@@ -1,9 +1,10 @@
-# XBrowser Turbo v4.5.1
+# XBrowser Turbo v4.6.0
 
 Trình duyệt web Android toàn diện (Kotlin + Jetpack Compose) sẵn sàng thay thế trình duyệt mặc định trên điện thoại — kết hợp đầy đủ tính năng duyệt web hằng ngày (**Đồng Bộ Tài Khoản Google**, **Trình duyệt mặc định hệ thống**, **Dùng chung Add-on Google Chrome**, **Truy cập Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex / VNI**, **Đo Tốc Độ Mạng**, **Chặn Quảng Cáo YouTube**, **Dấu trang / Lịch sử / Quản lý tải xuống**, **Gợi ý tìm kiếm Google trực tiếp**, **Tab Thường & Tab Ẩn Danh**, **Khôi phục phiên Tab**, **Tìm kiếm giọng nói**) cùng lõi **Siêu Phân Luồng 32/64/128 luồng**, **Kho Ẩn PIN 4 số** và trình phát video đa nền tảng.
 
 ## Tính năng chính
 
+- **Gọi Nhanh AI Gemini Khi Đăng Nhập Google (`✨ Gemini AI`)**: Khi đã đăng nhập Tài khoản Google, nút **`✨ Gemini`** tự động xuất hiện ngay trên thanh địa chỉ và Trang chủ (hỗ trợ gọi bằng giọng nói `"Hỏi Gemini ..."` / `"Mở Gemini"`). Mở ngăn trượt Gemini Kính Lỏng dùng chung phiên Google (không thoát trang hiện tại, giữ nguyên cuộc trò chuyện), hỗ trợ 1 chạm **`📄 Tóm tắt trang này`**, **`🌐 Dịch & Giải thích`**, **`🎤 Hỏi giọng nói`** và mở toàn tab.
 - **Đồng Bộ Tài Khoản Google (`☁️ Google Account Sync`)**: Đăng nhập Tài khoản Google mượt mà (tự gỡ dấu hiệu WebView `; wv` chống lỗi `403 disallowed_useragent`), tự nhận diện tên/email & giữ phiên đăng nhập trên YouTube/Gmail/Drive/Chrome Web Store; liên kết & đồng bộ Dấu trang, Lối tắt, Lịch sử, Add-on Chrome và Giao diện Kính Lỏng trực tiếp qua **Google Drive** (SAF persistable URI), hỗ trợ **Tự động đồng bộ**, **Nhập Dấu trang Chrome (`bookmarks.html`)** và mở nhanh Mật khẩu Google / Google Drive / Hoạt động Google.
 
 - **Sử Dụng Chung Add-on Google Chrome Toàn Trình Duyệt**: Tự động bật chế độ Chrome PC khi mở Chrome Web Store để cài 1 chạm không bị chặn di động; cài từ file `.crx`/`.zip`/`.user.js` trực tiếp trên máy (`📂 Cài .crx/.zip`), xuất/nhập bộ đồng bộ Add-on qua Clipboard (`📤 Chép bộ Add-on` / `📥 Nhập đồng bộ`) và dùng chung đồng thời trên mọi tab (Thường, Ẩn danh, Trang máy tính) với lớp tương thích `chrome.storage.sync/local`, `chrome.i18n`, `chrome.tabs`, `GM_*`.
