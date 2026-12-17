@@ -308,8 +308,10 @@ fun ReadAloudMiniBar(
 @Composable
 fun SmartSelectionAiBar(
     selectedText: String,
+    repairedLink: LinkRepairResult? = null,
     translatedResult: String?,
     isTranslating: Boolean,
+    onOpenRepairedLink: (String) -> Unit = {},
     onAskGemini: (String) -> Unit,
     onTranslate: (String) -> Unit,
     onReadAloud: (String) -> Unit,
@@ -368,12 +370,51 @@ fun SmartSelectionAiBar(
             }
         }
 
+        if (repairedLink != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(CinemaColors.Emerald.copy(alpha = 0.16f))
+                    .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(10.dp))
+                    .clickable { onOpenRepairedLink(repairedLink.repairedUrl) }
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = "🔗 ${repairedLink.reason}",
+                        color = CinemaColors.Emerald,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = repairedLink.repairedUrl,
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Mở ngay ›",
+                    color = CinemaColors.Emerald,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+        }
+
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (repairedLink != null) {
+                MiniBarPill("🔗 Mở link đã sửa", CinemaColors.Emerald) { onOpenRepairedLink(repairedLink.repairedUrl) }
+            }
             MiniBarPill("✨ Hỏi Gemini", Color(0xFFC4B5FD)) { onAskGemini(selectedText) }
             MiniBarPill("🌐 Dịch nhanh", CinemaColors.Cyan) { onTranslate(selectedText) }
             MiniBarPill("🔊 Đọc to", CinemaColors.Emerald) { onReadAloud(selectedText) }

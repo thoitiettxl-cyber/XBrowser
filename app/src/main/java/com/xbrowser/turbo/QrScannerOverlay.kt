@@ -341,15 +341,17 @@ fun QrScannerOverlay(
                     modifier = Modifier.fillMaxWidth()
                 )
             } else {
-                val isLink = scannedValue.startsWith("http://", true) || scannedValue.startsWith("https://", true)
+                val repairedQr = SmartLinkRepairEngine.tryRepair(scannedValue)
+                val targetOpenUrl = repairedQr?.repairedUrl
+                val isLink = !targetOpenUrl.isNullOrBlank()
                 Text(
-                    text = "✅ Đã quét được mã:",
+                    text = if (repairedQr?.wasRepaired == true) "✅ Đã nhận diện & sửa link QR:" else "✅ Đã quét được mã:",
                     color = CinemaColors.Emerald,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = scannedValue,
+                    text = targetOpenUrl ?: scannedValue,
                     color = CinemaColors.TextPrimary,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -360,14 +362,14 @@ fun QrScannerOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (isLink) {
+                    if (isLink && targetOpenUrl != null) {
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(CinemaColors.Emerald.copy(alpha = 0.22f))
                                 .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(10.dp))
-                                .clickable { onOpenUrl(scannedValue) }
+                                .clickable { onOpenUrl(targetOpenUrl) }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {

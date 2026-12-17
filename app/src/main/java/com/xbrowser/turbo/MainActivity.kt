@@ -541,6 +541,7 @@ class MainActivity : ComponentActivity() {
     private var vaultAes256Enabled by mutableStateOf(false)
     private var tabFreezerEnabled by mutableStateOf(true)
     private var bilingualSubtitlesEnabled by mutableStateOf(false)
+    private var smartLinkRepairEnabled by mutableStateOf(true)
 
     private var showSiteSettingsSheet by mutableStateOf(false)
     private var showDownloadQueueSheet by mutableStateOf(false)
@@ -900,8 +901,16 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 val shared = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim()
                 if (!shared.isNullOrBlank()) {
-                    val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)
-                    targetToOpen = urlMatch?.value ?: shared
+                    val repaired = if (smartLinkRepairEnabled) SmartLinkRepairEngine.tryRepair(shared) else null
+                    if (repaired != null) {
+                        targetToOpen = repaired.repairedUrl
+                        if (repaired.wasRepaired) {
+                            showTransientStatus("🔗 ${repaired.reason} → ${repaired.repairedUrl.take(48)}")
+                        }
+                    } else {
+                        val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)
+                        targetToOpen = urlMatch?.value ?: shared
+                    }
                 }
             }
             Intent.ACTION_WEB_SEARCH -> {
@@ -1795,9 +1804,45 @@ class MainActivity : ComponentActivity() {
         showTransientStatus("🔥 Đã đốt sạch toàn bộ Cookie, Cache, Vị trí xem & Lịch sử!")
     }
 
+    private fun repairAndOpenClipboardLink() {
+        val clip = readClipboardText()
+        if (clip.isBlank()) {
+            showTransientStatus("⚠️ Clipboard đang trống — hãy sao chép bình luận/link lách luật trước")
+            return
+        }
+        val res = SmartLinkRepairEngine.tryRepair(clip)
+        if (res != null) {
+            showTransientStatus("🔗 ${res.reason}: ${res.repairedUrl.take(52)}")
+            loadInputInTab(currentTab(), res.repairedUrl)
+        } else {
+            showTransientStatus("⚠️ Không tìm thấy link hợp lệ trong Clipboard")
+        }
+    }
+
     private fun normalizeInputToUrl(rawInput: String): String {
         val trimmed = rawInput.trim()
         if (trimmed.isEmpty()) return ""
+        if (trimmed.startsWith("about:", ignoreCase = true)) return trimmed
+
+        if (smartLinkRepairEnabled) {
+            val repaired = SmartLinkRepairEngine.tryRepair(trimmed)
+            if (repaired != null) {
+                var finalUrl = repaired.repairedUrl
+                if (autoHttpsUpgradeEnabled &&
+                    finalUrl.startsWith("http://", ignoreCase = true) &&
+                    !finalUrl.contains("127.0.0.1") &&
+                    !finalUrl.contains("localhost") &&
+                    !finalUrl.contains("192.168.")
+                ) {
+                    finalUrl = "https://" + finalUrl.substring(7)
+                }
+                if (repaired.wasRepaired) {
+                    showTransientStatus("🔗 ${repaired.reason} → ${finalUrl.take(48)}")
+                }
+                return finalUrl
+            }
+        }
+
         if (trimmed.startsWith("http://", ignoreCase = true) ||
             trimmed.startsWith("https://", ignoreCase = true) ||
             trimmed.startsWith("about:", ignoreCase = true)
@@ -2923,6 +2968,7 @@ class MainActivity : ComponentActivity() {
         biometricIncognitoLockEnabled = prefs.getBoolean("bio_incognito", false)
         tabFreezerEnabled = prefs.getBoolean("tab_freezer", true)
         bilingualSubtitlesEnabled = prefs.getBoolean("bilingual_sub", false)
+        smartLinkRepairEnabled = prefs.getBoolean("smart_link_repair", true)
     }
 
     private fun saveCommercialUiPrefs() {
@@ -2951,6 +2997,7 @@ class MainActivity : ComponentActivity() {
             .putBoolean("bio_incognito", biometricIncognitoLockEnabled)
             .putBoolean("tab_freezer", tabFreezerEnabled)
             .putBoolean("bilingual_sub", bilingualSubtitlesEnabled)
+            .putBoolean("smart_link_repair", smartLinkRepairEnabled)
             .apply()
     }
 
@@ -3751,10 +3798,20 @@ class MainActivity : ComponentActivity() {
                 AnimatedVisibility(
                     visible = selectedWebText.isNotBlank() && !activeTab.isHomePage
                 ) {
+                    val repairedSelection = androidx.compose.runtime.remember(selectedWebText, smartLinkRepairEnabled) {
+                        if (smartLinkRepairEnabled) SmartLinkRepairEngine.tryRepair(selectedWebText) else null
+                    }
                     SmartSelectionAiBar(
                         selectedText = selectedWebText,
+                        repairedLink = repairedSelection,
                         translatedResult = selectedWebTranslation,
                         isTranslating = isTranslatingSelection,
+                        onOpenRepairedLink = { cleanUrl ->
+                            selectedWebText = ""
+                            selectedWebTranslation = null
+                            createNewTab(incognito = activeTab.isIncognito, initialUrl = cleanUrl)
+                            showTransientStatus("🔗 Đã mở link đã sửa: ${cleanUrl.take(48)}")
+                        },
                         onAskGemini = { text ->
                             selectedWebText = ""
                             selectedWebTranslation = null
@@ -5728,6 +5785,10 @@ class MainActivity : ComponentActivity() {
                             onDismiss()
                             openQrScannerWithPermission()
                         },
+                        "🔗 Sửa link Clipboard" to {
+                            onDismiss()
+                            repairAndOpenClipboardLink()
+                        },
                         "🔊 Đọc báo TTS" to {
                             onDismiss()
                             startReadAloudActivePage()
@@ -6296,6 +6357,15 @@ class MainActivity : ComponentActivity() {
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                ShieldToggleRow(
+                    title = "🔗 Tự Nhận Dạng & Sửa Link Lách Luật",
+                    subtitle = "Tự sửa hxxp, [.], (.), 'chấm com', khoảng trắng, Base64 (aHR0cHM6...) & gỡ link bọc Facebook/Google",
+                    checked = smartLinkRepairEnabled
+                ) { enabled ->
+                    smartLinkRepairEnabled = enabled
+                    saveCommercialUiPrefs()
                 }
 
                 ShieldToggleRow(

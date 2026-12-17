@@ -1,8 +1,12 @@
-# XBrowser Turbo v5.0.0 Flagship
+# XBrowser Turbo v5.1.0 Flagship
 
-Trình duyệt web Android cao cấp toàn diện (Kotlin + Jetpack Compose) — trang bị trọn bộ 12 nâng cấp Flagship: **Khóa Vân Tay / Khuôn Mặt**, **Mã hóa Kho Ẩn AES-256-GCM**, **Quyền riêng từng website**, **Nhóm Tab theo màu & Vuốt thanh địa chỉ chuyển Tab**, **Đọc báo bằng giọng nói TTS**, **Chụp ảnh cuộn toàn trang dài**, **Đóng băng Tab nền tiết kiệm RAM**, **Hàng đợi tải nền Pause/Resume (Foreground Service)**, **Video Nổi thu nhỏ trong App**, **Phụ đề song ngữ AI Việt-Anh**, **Menu AI nổi khi bôi đen chữ**, **Quét mã QR / Mã vạch tích hợp** cùng **Kho Ẩn đa định dạng (PDF/Ảnh/File/Video)**, **Gọi nhanh AI Gemini**, **Đồng bộ Tài khoản Google**, **Add-on Google Chrome**, **Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex/VNI**, **Đo tốc độ mạng** và **Giao diện Kính Lỏng kiểu Chrome**.
+Trình duyệt web Android cao cấp toàn diện (Kotlin + Jetpack Compose) — bổ sung **Bộ Nhận Dạng & Tự Sửa Link Sai / Link Lách Luật (`SmartLinkRepairEngine`)** cùng trọn bộ 12 nâng cấp Flagship: **Khóa Vân Tay / Khuôn Mặt**, **Mã hóa Kho Ẩn AES-256-GCM**, **Quyền riêng từng website**, **Nhóm Tab theo màu & Vuốt thanh địa chỉ chuyển Tab**, **Đọc báo bằng giọng nói TTS**, **Chụp ảnh cuộn toàn trang dài**, **Đóng băng Tab nền tiết kiệm RAM**, **Hàng đợi tải nền Pause/Resume (Foreground Service)**, **Video Nổi thu nhỏ trong App**, **Phụ đề song ngữ AI Việt-Anh**, **Menu AI nổi khi bôi đen chữ**, **Quét mã QR / Mã vạch tích hợp**, **Kho Ẩn đa định dạng (PDF/Ảnh/File/Video)**, **Gọi nhanh AI Gemini**, **Đồng bộ Tài khoản Google**, **Add-on Google Chrome**, **Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex/VNI**, **Đo tốc độ mạng** và **Giao diện Kính Lỏng kiểu Chrome**.
 
-## 12 Nâng cấp Cao cấp mới trong v5.0.0 Flagship
+## Nâng cấp mới trong v5.1.0
+
+- **🔗 Tự Động Nhận Dạng & Chỉnh Sửa Link Sai / Link Lách Luật (`SmartLinkRepairEngine`)**: Tự động phát hiện, bóc tách và sửa chuẩn xác link bị lách kiểm duyệt trên Facebook/TikTok/Zalo/Telegram/diễn đàn — xử lý dấu ngoặc `[.]`/`(.)`/`[dot]`/`[chấm]`, chữ `"chấm com"`/`"cham vn"`, dấu phẩy `,com`, ký tự ẩn zero-width/Cyrillic/Fullwidth (`。`/`／`), giao thức sai `hxxps://`/`htps://`/`ttps://`/`https;//`/`h t t p s : / /`, khoảng trắng chèn giữa tên miền (`youtube . com / watch`), link mã hóa **Base64 (`aHR0cHM6Ly...`)**, URL-encoded (`https%3A%2F%2F...`) và gỡ link bọc chuyển tiếp (`l.facebook.com`, `google.com/url`, `youtube.com/redirect`). Hoạt động tự động trên **Thanh địa chỉ**, **Chia sẻ từ app khác (`ACTION_SEND`)**, **Menu bôi đen chữ (`🔗 Mở link đã sửa`)**, **Quét mã QR** và nút 1 chạm **`🔗 Sửa link Clipboard`**.
+
+## 12 Nâng cấp Cao cấp Flagship
 
 - **🔐 Khóa Vân Tay / Khuôn Mặt (`BiometricPrompt`)**: Mở Kho Ẩn & Tab Ẩn Danh bằng sinh trắc học 1 chạm, tự động khóa lại khi rời ứng dụng.
 - **🛡️ Mã Hóa Kho Ẩn chuẩn `AES-256-GCM` (`AndroidKeyStore`)**: Tự động mã hóa tệp PDF/Ảnh/Video/File trong Kho Ẩn và giải mã an toàn trong bộ nhớ đệm tạm khi mở xem.
