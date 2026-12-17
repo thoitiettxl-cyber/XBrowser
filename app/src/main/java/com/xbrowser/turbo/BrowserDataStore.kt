@@ -135,6 +135,22 @@ object BrowserDataStore {
         saveBookmarks(context, next)
     }
 
+    fun mergeBookmarks(context: Context, incoming: List<BookmarkItem>): Int {
+        if (incoming.isEmpty()) return 0
+        val current = listBookmarks(context).toMutableList()
+        val existingUrls = current.map { it.url.lowercase() }.toMutableSet()
+        var added = 0
+        incoming.forEach { item ->
+            val key = item.url.lowercase()
+            if (item.url.isNotBlank() && existingUrls.add(key)) {
+                current.add(0, item)
+                added++
+            }
+        }
+        if (added > 0) saveBookmarks(context, current)
+        return added
+    }
+
     // --- History ---
 
     fun listHistory(context: Context): List<HistoryItem> {
@@ -190,6 +206,25 @@ object BrowserDataStore {
 
     fun clearHistory(context: Context) {
         prefs(context).edit().remove(KEY_HISTORY).apply()
+    }
+
+    fun mergeHistory(context: Context, incoming: List<HistoryItem>): Int {
+        if (incoming.isEmpty()) return 0
+        val current = listHistory(context).toMutableList()
+        val existingUrls = current.map { it.url.lowercase() }.toMutableSet()
+        var added = 0
+        incoming.forEach { item ->
+            val key = item.url.lowercase()
+            if (item.url.isNotBlank() && existingUrls.add(key)) {
+                current.add(item)
+                added++
+            }
+        }
+        if (added > 0) {
+            current.sortByDescending { it.visitedAt }
+            saveHistory(context, current)
+        }
+        return added
     }
 
     // --- Downloads ---

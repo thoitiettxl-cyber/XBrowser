@@ -463,6 +463,22 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val googleSyncCreateDocLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            saveGoogleSyncToNewUri(uri)
+        }
+    }
+
+    private val googleSyncOpenDocLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            restoreGoogleSyncFromUri(uri)
+        }
+    }
+
     private var blockedAdsCount by mutableIntStateOf(0)
     private var blockedPopupsCount by mutableIntStateOf(0)
 
@@ -479,6 +495,9 @@ class MainActivity : ComponentActivity() {
     private var showSpeedTestSheet by mutableStateOf(false)
     private var speedTestSnapshot by mutableStateOf(SpeedTestSnapshot())
     private var speedTestJob: Job? = null
+    private var showGoogleSyncSheet by mutableStateOf(false)
+    private var googleSyncProfile by mutableStateOf(GoogleSyncProfile())
+    private var isGoogleSyncing by mutableStateOf(false)
     private var appThemePreset by mutableStateOf(AppThemePreset.LIQUID_GLASS_DARK)
     private var bottomAddressBarEnabled by mutableStateOf(false)
     private var floatingVideoPinEnabled by mutableStateOf(true)
@@ -559,6 +578,11 @@ class MainActivity : ComponentActivity() {
         speedDials.addAll(BrowserDataStore.loadSpeedDials(this))
         refreshInstalledAddons()
         speedTestSnapshot = NetworkSpeedTester.loadLastResult(this)
+        googleSyncProfile = GoogleAccountSyncManager.loadProfile(this).let { loaded ->
+            if (!loaded.isSignedIn && GoogleAccountSyncManager.hasGoogleAuthCookie()) {
+                loaded.copy(isSignedIn = true)
+            } else loaded
+        }
         autoUpdateEnabled = AppUpdater.autoCheck(this)
         updateRepoInput = AppUpdater.repo(this)
         refreshVaultItems()
@@ -807,6 +831,7 @@ class MainActivity : ComponentActivity() {
         if (tab.isHomePage || tab.url.isBlank()) return
         val added = BrowserDataStore.toggleBookmark(this, tab.title, tab.url)
         refreshLibraryLists()
+        triggerAutoGoogleSyncSilently()
         showTransientStatus(if (added) "★ Đã lưu vào Dấu trang!" else "☆ Đã gỡ khỏi Dấu trang")
     }
 
@@ -882,7 +907,129 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun resolveUserAgentForTab(tab: BrowserTab, targetUrl: String = tab.url): String {
-        return if (isDesktopModeEffective(tab, targetUrl)) desktopUserAgent else currentUserAgentString()
+        if (isDesktopModeEffective(tab, targetUrl)) return desktopUserAgent
+        if (GoogleAccountSyncManager.isGoogleAuthOrAccountUrl(targetUrl) &&
+            userAgentProfile == UserAgentProfile.ANDROID_MOBILE
+        ) {
+            return GoogleAccountSyncManager.toGoogleSafeMobileUserAgent(mobileDefaultUserAgent)
+        }
+        return currentUserAgentString()
+    }
+
+    private fun updateGoogleSyncProfile(next: GoogleSyncProfile) {
+        googleSyncProfile = next
+        GoogleAccountSyncManager.saveProfile(this, next)
+    }
+
+    private fun openGoogleSignInFlow() {
+        showGoogleSyncSheet = false
+        showShieldSheet = false
+        val tab = currentTab()
+        loadInputInTab(tab, GoogleAccountSyncManager.GOOGLE_SIGNIN_URL)
+        showTransientStatus("🔐 Đang mở Đăng nhập Tài khoản Google (chế độ an toàn)...")
+    }
+
+    private fun saveGoogleSyncToNewUri(uri: Uri) {
+        if (isGoogleSyncing) return
+        isGoogleSyncing = true
+        showTransientStatus("☁️ Đang lưu bản đồng bộ lên Google Drive / thiết bị...")
+        lifecycleScope.launch {
+            runCatching {
+                val label = queryFileDisplayName(uri) ?: "Google Drive / Tệp đồng bộ"
+                val linked = GoogleAccountSyncManager.linkSyncUri(this@MainActivity, uri, label)
+                GoogleAccountSyncManager.writeSyncToUri(this@MainActivity, uri, linked)
+            }.onSuccess { updated ->
+                isGoogleSyncing = false
+                googleSyncProfile = updated
+                showTransientStatus("✅ Đã đồng bộ & liên kết tệp: ${updated.linkedSyncLabel}")
+            }.onFailure { err ->
+                isGoogleSyncing = false
+                showTransientStatus("⚠️ Đồng bộ thất bại: ${err.message ?: "Không thể ghi tệp"}")
+            }
+        }
+    }
+
+    private fun triggerGoogleSyncNow() {
+        if (isGoogleSyncing) {
+            showTransientStatus("⏳ Đang đồng bộ dữ liệu, vui lòng chờ...")
+            return
+        }
+        val linkedStr = googleSyncProfile.linkedSyncUri
+        if (linkedStr.isBlank()) {
+            googleSyncCreateDocLauncher.launch(GoogleAccountSyncManager.defaultSyncFileName(googleSyncProfile))
+            return
+        }
+        isGoogleSyncing = true
+        showTransientStatus("🔄 Đang đồng bộ dữ liệu Google...")
+        lifecycleScope.launch {
+            runCatching {
+                GoogleAccountSyncManager.writeSyncToUri(
+                    this@MainActivity,
+                    Uri.parse(linkedStr),
+                    googleSyncProfile
+                )
+            }.onSuccess { updated ->
+                isGoogleSyncing = false
+                googleSyncProfile = updated
+                showTransientStatus("✅ Đã đồng bộ thành công (${GoogleAccountSyncManager.formatSyncTime(updated.lastSyncAtMs)})")
+            }.onFailure {
+                isGoogleSyncing = false
+                showTransientStatus("⚠️ Tệp liên kết hết quyền ghi — hãy chọn lại vị trí lưu Google Drive")
+                googleSyncCreateDocLauncher.launch(GoogleAccountSyncManager.defaultSyncFileName(googleSyncProfile))
+            }
+        }
+    }
+
+    private fun triggerAutoGoogleSyncSilently() {
+        val profile = googleSyncProfile
+        if (!profile.autoSyncEnabled || profile.linkedSyncUri.isBlank() || isGoogleSyncing) return
+        lifecycleScope.launch {
+            runCatching {
+                val updated = GoogleAccountSyncManager.writeSyncToUri(
+                    this@MainActivity,
+                    Uri.parse(profile.linkedSyncUri),
+                    profile
+                )
+                googleSyncProfile = updated
+            }
+        }
+    }
+
+    private fun restoreGoogleSyncFromUri(uri: Uri) {
+        if (isGoogleSyncing) return
+        isGoogleSyncing = true
+        showTransientStatus("📥 Đang khôi phục dữ liệu từ Google Drive / tệp...")
+        lifecycleScope.launch {
+            runCatching {
+                val name = queryFileDisplayName(uri).orEmpty()
+                if (name.endsWith(".json", ignoreCase = true)) {
+                    googleSyncProfile = GoogleAccountSyncManager.linkSyncUri(this@MainActivity, uri, name)
+                }
+                GoogleAccountSyncManager.restoreSyncFromUri(this@MainActivity, uri, desktopUserAgent)
+            }.onSuccess { (updated, report) ->
+                isGoogleSyncing = false
+                googleSyncProfile = updated
+                refreshLibraryLists()
+                speedDials.clear()
+                speedDials.addAll(BrowserDataStore.loadSpeedDials(this@MainActivity))
+                refreshInstalledAddons()
+                if (report.settingsRestored) {
+                    loadCommercialUiPrefs()
+                }
+                reinjectAddonsIntoAllTabs()
+                showTransientStatus(
+                    "✅ Khôi phục xong: +${report.bookmarksCount} dấu trang, ${report.speedDialsCount} lối tắt, +${report.historyCount} lịch sử, ${report.addonsCount} Add-on"
+                )
+            }.onFailure { err ->
+                isGoogleSyncing = false
+                showTransientStatus("⚠️ Khôi phục thất bại: ${err.message ?: "Tệp không hợp lệ"}")
+            }
+        }
+    }
+
+    private fun signOutGoogleSession() {
+        googleSyncProfile = GoogleAccountSyncManager.signOutGoogleAccount(this)
+        showTransientStatus("👋 Đã đăng xuất Tài khoản Google trên XBrowser")
     }
 
     private fun toggleDesktopSiteForTab(tab: BrowserTab) {
@@ -1466,6 +1613,25 @@ class MainActivity : ComponentActivity() {
                 }
 
                 @JavascriptInterface
+                fun onGoogleProfileDetected(name: String?, email: String?, avatarUrl: String?) {
+                    val cleanEmail = email?.trim().orEmpty()
+                    if (cleanEmail.isBlank()) return
+                    runOnUiThread {
+                        val prevEmail = googleSyncProfile.email
+                        val updated = GoogleAccountSyncManager.updateDetectedAccount(
+                            context = this@MainActivity,
+                            name = name.orEmpty(),
+                            email = cleanEmail,
+                            avatarUrl = avatarUrl.orEmpty()
+                        )
+                        googleSyncProfile = updated
+                        if (!prevEmail.equals(cleanEmail, ignoreCase = true)) {
+                            showTransientStatus("✅ Đã kết nối Tài khoản Google: $cleanEmail")
+                        }
+                    }
+                }
+
+                @JavascriptInterface
                 fun onQuickDownloadVideo(srcUrl: String) {
                     runOnUiThread {
                         val candidate = srcUrl.ifBlank { tab.directMp4Url.ifBlank { tab.highestStreamUrl } }
@@ -1653,6 +1819,13 @@ class MainActivity : ComponentActivity() {
                     val desktopNow = isDesktopModeEffective(tab, url ?: tab.url)
                     view?.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
                     view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
+                    if (!url.isNullOrBlank() && (url.contains("google.", ignoreCase = true) || url.contains("youtube.com", ignoreCase = true))) {
+                        runCatching { CookieManager.getInstance().flush() }
+                        view?.evaluateJavascript(GoogleAccountSyncManager.buildGoogleProfileDetectorJs(), null)
+                        if (!googleSyncProfile.isSignedIn && GoogleAccountSyncManager.hasGoogleAuthCookie()) {
+                            updateGoogleSyncProfile(googleSyncProfile.copy(isSignedIn = true))
+                        }
+                    }
                     if (tab.colorPreset != VideoColorPreset.NATURAL) {
                         view?.evaluateJavascript(AdBlockEngine.buildSetColorPresetJs(tab.colorPreset.code), null)
                     }
@@ -2676,6 +2849,7 @@ class MainActivity : ComponentActivity() {
                     stopNetworkSpeedTest()
                     showSpeedTestSheet = false
                 }
+                showGoogleSyncSheet -> showGoogleSyncSheet = false
                 showThemeAddonsSheet -> showThemeAddonsSheet = false
                 showStreamSheet -> showStreamSheet = false
                 showUpdateSheet -> showUpdateSheet = false
@@ -3116,6 +3290,35 @@ class MainActivity : ComponentActivity() {
                 VaultMediaPlayerOverlay(
                     item = previewItem,
                     onClose = { activeVaultPreview = null }
+                )
+            }
+
+            // Google Account & Cloud Sync Overlay
+            AnimatedVisibility(
+                visible = showGoogleSyncSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                GoogleAccountSyncOverlay(
+                    profile = googleSyncProfile,
+                    isSyncing = isGoogleSyncing,
+                    onSignIn = { openGoogleSignInFlow() },
+                    onSignOut = { signOutGoogleSession() },
+                    onSyncNow = { triggerGoogleSyncNow() },
+                    onChooseDriveTarget = {
+                        googleSyncCreateDocLauncher.launch(
+                            GoogleAccountSyncManager.defaultSyncFileName(googleSyncProfile)
+                        )
+                    },
+                    onRestoreOrImport = {
+                        googleSyncOpenDocLauncher.launch(arrayOf("application/json", "text/html", "*/*"))
+                    },
+                    onUpdateProfile = { next -> updateGoogleSyncProfile(next) },
+                    onOpenGoogleService = { targetUrl ->
+                        showGoogleSyncSheet = false
+                        loadInputInTab(activeTab, targetUrl)
+                    },
+                    onDismiss = { showGoogleSyncSheet = false }
                 )
             }
 
@@ -4005,6 +4208,34 @@ class MainActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold
                             )
                         }
+                        val acctInitial = when {
+                            googleSyncProfile.displayName.isNotBlank() -> googleSyncProfile.displayName.first().uppercase()
+                            googleSyncProfile.email.isNotBlank() -> googleSyncProfile.email.first().uppercase()
+                            else -> "G"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(30.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (googleSyncProfile.isSignedIn) Color(0xFF4285F4)
+                                    else CinemaColors.SurfaceHigh
+                                )
+                                .border(
+                                    1.dp,
+                                    if (googleSyncProfile.isSignedIn) Color(0xFF93C5FD) else CinemaColors.Border,
+                                    CircleShape
+                                )
+                                .clickable { showGoogleSyncSheet = true },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = acctInitial,
+                                color = if (googleSyncProfile.isSignedIn) Color.White else Color(0xFF4285F4),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
                     }
                 }
 
@@ -4417,6 +4648,75 @@ class MainActivity : ComponentActivity() {
                 }
 
                 HorizontalDivider(color = CinemaColors.Border)
+
+                // Chrome-style Google Account & Sync Card
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF4285F4).copy(alpha = 0.14f))
+                        .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                        .clickable {
+                            showShieldSheet = false
+                            showGoogleSyncSheet = true
+                        }
+                        .padding(horizontal = 13.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(11.dp)
+                ) {
+                    val gInitial = when {
+                        googleSyncProfile.displayName.isNotBlank() -> googleSyncProfile.displayName.first().uppercase()
+                        googleSyncProfile.email.isNotBlank() -> googleSyncProfile.email.first().uppercase()
+                        else -> "G"
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(CircleShape)
+                            .background(if (googleSyncProfile.isSignedIn) Color(0xFF4285F4) else CinemaColors.BgAmoled)
+                            .border(1.dp, Color(0xFF4285F4), CircleShape),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = gInitial,
+                            color = if (googleSyncProfile.isSignedIn) Color.White else Color(0xFF4285F4),
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (googleSyncProfile.isSignedIn) {
+                                googleSyncProfile.displayName.ifBlank { "Tài khoản Google đã kết nối" }
+                            } else {
+                                "☁️ Đồng Bộ Tài Khoản Google"
+                            },
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = if (googleSyncProfile.isSignedIn) {
+                                val mail = googleSyncProfile.email.ifBlank { "Đang giữ phiên đăng nhập Google" }
+                                "$mail • Đồng bộ: ${GoogleAccountSyncManager.formatSyncTime(googleSyncProfile.lastSyncAtMs)}"
+                            } else {
+                                "Đăng nhập Google, đồng bộ Dấu trang, Lịch sử, Add-on & Cài đặt qua Google Drive"
+                            },
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 10.sp,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Text(
+                        text = if (googleSyncProfile.isSignedIn) "Đồng bộ ›" else "Đăng nhập ›",
+                        color = Color(0xFF60A5FA),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
 
                 // System Default Browser Setup Card
                 Row(
@@ -9092,6 +9392,329 @@ class MainActivity : ComponentActivity() {
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
+                }
+            }
+        }
+    }
+
+    @Composable
+    private fun GoogleAccountSyncOverlay(
+        profile: GoogleSyncProfile,
+        isSyncing: Boolean,
+        onSignIn: () -> Unit,
+        onSignOut: () -> Unit,
+        onSyncNow: () -> Unit,
+        onChooseDriveTarget: () -> Unit,
+        onRestoreOrImport: () -> Unit,
+        onUpdateProfile: (GoogleSyncProfile) -> Unit,
+        onOpenGoogleService: (String) -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val initial = when {
+            profile.displayName.isNotBlank() -> profile.displayName.first().uppercase()
+            profile.email.isNotBlank() -> profile.email.first().uppercase()
+            else -> "G"
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xAA000000))
+                .clickable { onDismiss() }
+        ) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(top = 52.dp)
+                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                    .background(CinemaColors.glassCardBrush(elevated = true))
+                    .border(
+                        1.dp,
+                        CinemaColors.glassBorderBrush(Color(0xFF4285F4)),
+                        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
+                    )
+                    .clickable(enabled = false) {}
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "☁️ Đồng Bộ Tài Khoản Google",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Text(
+                        text = "Đóng",
+                        color = CinemaColors.Cyan,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clickable { onDismiss() }
+                            .padding(4.dp)
+                    )
+                }
+
+                // Account Profile Header
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CinemaColors.BgAmoled.copy(alpha = 0.72f))
+                        .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(46.dp)
+                                .clip(CircleShape)
+                                .background(if (profile.isSignedIn) Color(0xFF4285F4) else CinemaColors.SurfaceHigh)
+                                .border(1.5.dp, Color(0xFF60A5FA), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = initial,
+                                color = if (profile.isSignedIn) Color.White else Color(0xFF4285F4),
+                                fontSize = 20.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = if (profile.isSignedIn) {
+                                    profile.displayName.ifBlank { "Tài khoản Google" }
+                                } else {
+                                    "Chưa đăng nhập Google"
+                                },
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (profile.isSignedIn) {
+                                    profile.email.ifBlank { "Phiên Google đang hoạt động (YouTube, Gmail, Drive)" }
+                                } else {
+                                    "Đăng nhập an toàn không lỗi 403 để dùng YouTube, Gmail, Drive & đồng bộ dữ liệu"
+                                },
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 11.sp
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(Color(0xFF4285F4).copy(alpha = 0.22f))
+                                .border(1.dp, Color(0xFF4285F4), RoundedCornerShape(11.dp))
+                                .clickable { onSignIn() }
+                                .padding(vertical = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (profile.isSignedIn) "🔁 Đổi / Mở Tài Khoản" else "🔐 Đăng Nhập Google",
+                                color = Color(0xFF93C5FD),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        if (profile.isSignedIn) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(CinemaColors.Crimson.copy(alpha = 0.16f))
+                                    .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                                    .clickable { onSignOut() }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Đăng xuất",
+                                    color = CinemaColors.Crimson,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Google Drive Cloud Backup & Sync Actions
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
+                        .padding(13.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Text(
+                        text = "☁️ ĐỒNG BỘ DỮ LIỆU QUA GOOGLE DRIVE / TỆP",
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = if (profile.linkedSyncLabel.isNotBlank()) {
+                            "Đã liên kết: ${profile.linkedSyncLabel} • Lần cuối: ${GoogleAccountSyncManager.formatSyncTime(profile.lastSyncAtMs)}"
+                        } else {
+                            "Chọn Google Drive ngay trong trình chọn tệp Android để đồng bộ dữ liệu trình duyệt sang mọi thiết bị."
+                        },
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 11.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.2f))
+                                .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
+                                .clickable(enabled = !isSyncing) { onSyncNow() }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isSyncing) "⏳ Đang đồng bộ..." else "🔄 Đồng bộ ngay",
+                                color = CinemaColors.Emerald,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(CinemaColors.Cyan.copy(alpha = 0.16f))
+                                .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(11.dp))
+                                .clickable(enabled = !isSyncing) { onChooseDriveTarget() }
+                                .padding(vertical = 10.dp, horizontal = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "☁️ Chọn Google Drive",
+                                color = CinemaColors.Cyan,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(CinemaColors.BgAmoled)
+                            .border(1.dp, CinemaColors.Violet.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                            .clickable(enabled = !isSyncing) { onRestoreOrImport() }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "📥 Khôi Phục Từ Google Drive (.json) / Nhập Dấu Trang Chrome (.html)",
+                            color = CinemaColors.Violet,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Sync Scope Toggles
+                Text(
+                    text = "MỤC DỮ LIỆU ĐỒNG BỘ",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                ShieldToggleRow(
+                    title = "⚡ Tự Động Đồng Bộ Khi Thay Đổi",
+                    subtitle = "Tự cập nhật tệp Google Drive đã liên kết khi lưu dấu trang hoặc lối tắt",
+                    checked = profile.autoSyncEnabled
+                ) { onUpdateProfile(profile.copy(autoSyncEnabled = it)) }
+                ShieldToggleRow(
+                    title = "★ Dấu Trang (Bookmarks)",
+                    subtitle = "Đồng bộ toàn bộ trang yêu thích & dấu trang đã nhập từ Chrome",
+                    checked = profile.syncBookmarks
+                ) { onUpdateProfile(profile.copy(syncBookmarks = it)) }
+                ShieldToggleRow(
+                    title = "📌 Lối Tắt Trang Chủ (Speed Dials)",
+                    subtitle = "Giữ nguyên lưới lối tắt cá nhân trên mọi thiết bị",
+                    checked = profile.syncSpeedDials
+                ) { onUpdateProfile(profile.copy(syncSpeedDials = it)) }
+                ShieldToggleRow(
+                    title = "🕒 Lịch Sử Duyệt Web (Tab Thường)",
+                    subtitle = "Đồng bộ tối đa 250 trang truy cập gần nhất",
+                    checked = profile.syncHistory
+                ) { onUpdateProfile(profile.copy(syncHistory = it)) }
+                ShieldToggleRow(
+                    title = "🧩 Add-on Google Chrome",
+                    subtitle = "Đồng bộ danh sách tiện ích Chrome đã cài & trạng thái bật/tắt",
+                    checked = profile.syncAddons
+                ) { onUpdateProfile(profile.copy(syncAddons = it)) }
+                ShieldToggleRow(
+                    title = "💎 Giao Diện Kính Lỏng & Cài Đặt",
+                    subtitle = "Đồng bộ chủ đề Kính Lỏng, chặn QC YouTube, chế độ PC & bộ gõ Tiếng Việt",
+                    checked = profile.syncSettings
+                ) { onUpdateProfile(profile.copy(syncSettings = it)) }
+
+                // Quick Google Services
+                Text(
+                    text = "TIỆN ÍCH TÀI KHOẢN GOOGLE",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val googleLinks = listOf(
+                        "🔑 Mật khẩu Google" to GoogleAccountSyncManager.GOOGLE_PASSWORDS_URL,
+                        "☁️ Google Drive" to GoogleAccountSyncManager.GOOGLE_DRIVE_URL,
+                        "🕒 Hoạt động Google" to GoogleAccountSyncManager.GOOGLE_ACTIVITY_URL,
+                        "⚙️ Quản lý Tài khoản" to GoogleAccountSyncManager.GOOGLE_ACCOUNT_URL
+                    )
+                    googleLinks.forEach { (label, url) ->
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(CinemaColors.BgAmoled)
+                                .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .clickable { onOpenGoogleService(url) }
+                                .padding(horizontal = 11.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
                 }
             }
         }
