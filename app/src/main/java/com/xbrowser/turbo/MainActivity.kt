@@ -111,6 +111,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -174,9 +176,76 @@ private object CinemaColors {
     var TextPrimary by mutableStateOf(Color(0xFFF5F8FF))
     var TextSecondary by mutableStateOf(Color(0xFF94A3C0))
     var TextMuted by mutableStateOf(Color(0xFF5D6A88))
+    var isLightTheme by mutableStateOf(false)
+
+    // Customizable Liquid Glass parameters
+    var liquidGlassEnabled by mutableStateOf(true)
+    var glassOpacity by mutableFloatStateOf(0.68f)
+    var glassBorderGlow by mutableFloatStateOf(0.45f)
+    var glassCornerDp by mutableIntStateOf(22)
+    var glassTintHex by mutableLongStateOf(0xFF4285F4L)
+
+    val glassTintColor: Color
+        get() = Color(glassTintHex)
+
+    fun glassCardBrush(elevated: Boolean = false): Brush {
+        if (!liquidGlassEnabled) {
+            val base = if (elevated) SurfaceHigh else Surface
+            return Brush.verticalGradient(listOf(base, base))
+        }
+        val alphaTop = (glassOpacity * (if (elevated) 0.94f else 0.84f)).coerceIn(0.22f, 0.96f)
+        val alphaBot = (glassOpacity * (if (elevated) 0.80f else 0.68f)).coerceIn(0.18f, 0.92f)
+        val sheen = if (isLightTheme) Color.White.copy(alpha = alphaTop) else SurfaceHigh.copy(alpha = alphaTop)
+        val body = if (isLightTheme) Surface.copy(alpha = alphaBot) else Surface.copy(alpha = alphaBot)
+        return Brush.verticalGradient(listOf(sheen, body))
+    }
+
+    fun glassBorderBrush(accentOverride: Color? = null): Brush {
+        if (!liquidGlassEnabled) {
+            val c = accentOverride ?: Border
+            return Brush.linearGradient(listOf(c, c))
+        }
+        val glow = glassBorderGlow.coerceIn(0.12f, 1f)
+        val spec = if (isLightTheme) Color.White.copy(alpha = (glow * 0.95f).coerceAtMost(0.95f))
+        else Color.White.copy(alpha = glow * 0.42f)
+        val mid = (accentOverride ?: glassTintColor).copy(alpha = glow * 0.48f)
+        val tail = Border.copy(alpha = 0.35f)
+        return Brush.linearGradient(listOf(spec, mid, tail))
+    }
 
     fun applyTheme(preset: AppThemePreset) {
+        isLightTheme = (preset == AppThemePreset.LIQUID_GLASS_LIGHT || preset == AppThemePreset.DAYLIGHT_PRO)
         when (preset) {
+            AppThemePreset.LIQUID_GLASS_DARK -> {
+                BgAmoled = Color(0xFF070B14)
+                Surface = Color(0xFF111A2B)
+                SurfaceHigh = Color(0xFF1A2842)
+                Border = Color(0xFF2B4168)
+                Crimson = Color(0xFFFF3B6B)
+                Flame = Color(0xFFFF7D45)
+                Gold = Color(0xFFFFD166)
+                Cyan = Color(0xFF38BDF8)
+                Emerald = Color(0xFF22D399)
+                Violet = Color(0xFFA78BFA)
+                TextPrimary = Color(0xFFF4F8FF)
+                TextSecondary = Color(0xFFA6BCD8)
+                TextMuted = Color(0xFF6B81A1)
+            }
+            AppThemePreset.LIQUID_GLASS_LIGHT -> {
+                BgAmoled = Color(0xFFEAF1FB)
+                Surface = Color(0xFFFFFFFF)
+                SurfaceHigh = Color(0xFFF4F8FF)
+                Border = Color(0xFFC5D6EE)
+                Crimson = Color(0xFFE11D48)
+                Flame = Color(0xFFEA580C)
+                Gold = Color(0xFFD97706)
+                Cyan = Color(0xFF1A73E8)
+                Emerald = Color(0xFF059669)
+                Violet = Color(0xFF7C3AED)
+                TextPrimary = Color(0xFF111827)
+                TextSecondary = Color(0xFF475569)
+                TextMuted = Color(0xFF64748B)
+            }
             AppThemePreset.AMOLED_CYBER -> {
                 BgAmoled = Color(0xFF05060A)
                 Surface = Color(0xFF0E121D)
@@ -395,7 +464,8 @@ class MainActivity : ComponentActivity() {
     private var showStreamSheet by mutableStateOf(false)
     private var showVaultSheet by mutableStateOf(false)
     private var showThemeAddonsSheet by mutableStateOf(false)
-    private var appThemePreset by mutableStateOf(AppThemePreset.AMOLED_CYBER)
+    private var appThemePreset by mutableStateOf(AppThemePreset.LIQUID_GLASS_DARK)
+    private var bottomAddressBarEnabled by mutableStateOf(false)
     private var floatingVideoPinEnabled by mutableStateOf(true)
     private var webNightModeEnabled by mutableStateOf(false)
     private var autoHttpsUpgradeEnabled by mutableStateOf(true)
@@ -2057,9 +2127,15 @@ class MainActivity : ComponentActivity() {
 
     private fun loadCommercialUiPrefs() {
         val prefs = getSharedPreferences("xb_ui_prefs", Context.MODE_PRIVATE)
-        val preset = AppThemePreset.fromCode(prefs.getString("theme_code", AppThemePreset.AMOLED_CYBER.code))
+        val preset = AppThemePreset.fromCode(prefs.getString("theme_code", AppThemePreset.LIQUID_GLASS_DARK.code))
         appThemePreset = preset
+        CinemaColors.liquidGlassEnabled = prefs.getBoolean("liquid_glass_on", true)
+        CinemaColors.glassOpacity = prefs.getFloat("glass_opacity", 0.68f).coerceIn(0.35f, 0.95f)
+        CinemaColors.glassBorderGlow = prefs.getFloat("glass_border_glow", 0.45f).coerceIn(0.15f, 1.0f)
+        CinemaColors.glassCornerDp = prefs.getInt("glass_corner_dp", 22).coerceIn(12, 28)
+        CinemaColors.glassTintHex = prefs.getLong("glass_tint_hex", 0xFF4285F4L)
         CinemaColors.applyTheme(preset)
+        bottomAddressBarEnabled = prefs.getBoolean("bottom_address_bar", false)
         floatingVideoPinEnabled = prefs.getBoolean("video_pin", true)
         webNightModeEnabled = prefs.getBoolean("web_night", false)
         autoHttpsUpgradeEnabled = prefs.getBoolean("auto_https", true)
@@ -2074,6 +2150,12 @@ class MainActivity : ComponentActivity() {
     private fun saveCommercialUiPrefs() {
         getSharedPreferences("xb_ui_prefs", Context.MODE_PRIVATE).edit()
             .putString("theme_code", appThemePreset.code)
+            .putBoolean("liquid_glass_on", CinemaColors.liquidGlassEnabled)
+            .putFloat("glass_opacity", CinemaColors.glassOpacity)
+            .putFloat("glass_border_glow", CinemaColors.glassBorderGlow)
+            .putInt("glass_corner_dp", CinemaColors.glassCornerDp)
+            .putLong("glass_tint_hex", CinemaColors.glassTintHex)
+            .putBoolean("bottom_address_bar", bottomAddressBarEnabled)
             .putBoolean("video_pin", floatingVideoPinEnabled)
             .putBoolean("web_night", webNightModeEnabled)
             .putBoolean("auto_https", autoHttpsUpgradeEnabled)
@@ -2628,8 +2710,27 @@ class MainActivity : ComponentActivity() {
                 .navigationBarsPadding()
                 .imePadding()
         ) {
+            // Subtle Liquid Glass ambient light refraction behind Chrome bars
+            if (CinemaColors.liquidGlassEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(
+                                    CinemaColors.glassTintColor.copy(alpha = if (CinemaColors.isLightTheme) 0.16f else 0.18f),
+                                    Color.Transparent
+                                ),
+                                radius = 920f
+                            )
+                        )
+                )
+            }
+
             Column(modifier = Modifier.fillMaxSize()) {
-                TopTurboBar(activeTab = activeTab)
+                if (!bottomAddressBarEnabled) {
+                    TopTurboBar(activeTab = activeTab)
+                }
 
                 if (showFindBar && !activeTab.isHomePage) {
                     FindInPageBar()
@@ -2640,9 +2741,9 @@ class MainActivity : ComponentActivity() {
                         progress = { (activeTab.progress.coerceIn(5, 100)) / 100f },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(2.dp),
-                        color = CinemaColors.Cyan,
-                        trackColor = CinemaColors.Surface
+                            .height(2.5.dp),
+                        color = CinemaColors.glassTintColor,
+                        trackColor = Color.Transparent
                     )
                 }
 
@@ -2690,6 +2791,10 @@ class MainActivity : ComponentActivity() {
                     visible = !activeTab.isHomePage && (activeTab.hasVideo || forceShowVideoDock)
                 ) {
                     VideoTurboDock(tab = activeTab)
+                }
+
+                if (bottomAddressBarEnabled) {
+                    TopTurboBar(activeTab = activeTab)
                 }
 
                 BottomNavBar(activeTab = activeTab)
@@ -2942,50 +3047,76 @@ class MainActivity : ComponentActivity() {
             omniboxSuggestions = BrowserDataStore.fetchOmniboxSuggestions(this@MainActivity, addressInput)
         }
 
-        Column(modifier = Modifier.fillMaxWidth().background(CinemaColors.BgAmoled)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(if (CinemaColors.liquidGlassEnabled) CinemaColors.BgAmoled.copy(alpha = 0.72f) else CinemaColors.BgAmoled)
+        ) {
+            val pillRadius = CinemaColors.glassCornerDp.dp
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(CinemaColors.BgAmoled)
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 7.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Address / Search Field
+                // Chrome-style Home button on left when browsing
+                if (!activeTab.isHomePage) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(CinemaColors.glassCardBrush(false))
+                            .border(1.dp, CinemaColors.glassBorderBrush(), CircleShape)
+                            .clickable {
+                                activeTab.webView?.stopLoading()
+                                activeTab.resetToHome()
+                                syncWebViewVisibility()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(text = "⌂", fontSize = 15.sp, color = CinemaColors.TextPrimary)
+                    }
+                }
+
+                // Chrome-style Liquid Glass Pill Omnibox
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(CinemaColors.Surface)
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(pillRadius))
+                        .background(CinemaColors.glassCardBrush(elevated = true))
                         .border(
                             1.dp,
-                            if (activeTab.isIncognito) CinemaColors.Violet.copy(alpha = 0.7f) else CinemaColors.Border,
-                            RoundedCornerShape(14.dp)
+                            CinemaColors.glassBorderBrush(
+                                accentOverride = if (activeTab.isIncognito) CinemaColors.Violet else null
+                            ),
+                            RoundedCornerShape(pillRadius)
                         )
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
                         text = when {
                             activeTab.isIncognito -> "🕵️"
-                            activeTab.isHomePage -> "⚡"
+                            activeTab.isHomePage -> "G"
                             isHttps -> "🔒"
                             else -> "⚠️"
                         },
-                        fontSize = 13.sp,
+                        fontSize = if (activeTab.isHomePage && !activeTab.isIncognito) 14.sp else 13.sp,
+                        fontWeight = FontWeight.ExtraBold,
                         color = when {
                             activeTab.isIncognito -> CinemaColors.Violet
-                            activeTab.isHomePage -> CinemaColors.Cyan
+                            activeTab.isHomePage -> Color(0xFF4285F4)
                             isHttps -> CinemaColors.Emerald
                             else -> CinemaColors.Gold
                         }
                     )
-                    Spacer(modifier = Modifier.width(6.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Box(modifier = Modifier.weight(1f)) {
                         if (addressInput.isEmpty()) {
                             Text(
-                                text = if (activeTab.isIncognito) "Tìm ẩn danh với Google..." else "Tìm Google hoặc nhập URL...",
+                                text = if (activeTab.isIncognito) "Tìm ẩn danh với Google..." else "Tìm với Google hoặc nhập URL",
                                 color = CinemaColors.TextMuted,
                                 fontSize = 13.sp,
                                 maxLines = 1,
@@ -3003,7 +3134,7 @@ class MainActivity : ComponentActivity() {
                                 color = CinemaColors.TextPrimary,
                                 fontSize = 13.sp
                             ),
-                            cursorBrush = SolidColor(CinemaColors.Cyan),
+                            cursorBrush = SolidColor(CinemaColors.glassTintColor),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
                             keyboardActions = KeyboardActions(
                                 onGo = {
@@ -3041,7 +3172,7 @@ class MainActivity : ComponentActivity() {
                                 focusManager.clearFocus()
                                 startVoiceSearch()
                             }
-                            .padding(horizontal = 3.dp)
+                            .padding(horizontal = 4.dp)
                     )
 
                     if (!activeTab.isHomePage && !isEditingAddress) {
@@ -3051,11 +3182,11 @@ class MainActivity : ComponentActivity() {
                             fontSize = 15.sp,
                             modifier = Modifier
                                 .clickable { toggleBookmarkForTab(activeTab) }
-                                .padding(horizontal = 4.dp)
+                                .padding(horizontal = 3.dp)
                         )
                         Text(
                             text = if (activeTab.isLoading) "■" else "↻",
-                            color = if (activeTab.isLoading) CinemaColors.Crimson else CinemaColors.Cyan,
+                            color = if (activeTab.isLoading) CinemaColors.Crimson else CinemaColors.glassTintColor,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier
@@ -3072,93 +3203,48 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // Shield Badge (AdBlock & Anti-Popup)
-                val shieldActive = adBlockEnabled || strictTabLock
-                Row(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            if (shieldActive) CinemaColors.Emerald.copy(alpha = 0.14f)
-                            else CinemaColors.Surface
-                        )
-                        .border(
-                            1.dp,
-                            if (shieldActive) CinemaColors.Emerald.copy(alpha = 0.45f)
-                            else CinemaColors.Border,
-                            RoundedCornerShape(12.dp)
-                        )
-                        .clickable { showShieldSheet = true }
-                        .padding(horizontal = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Text(text = "🛡", fontSize = 13.sp)
-                    Text(
-                        text = totalBlocked.toString(),
-                        color = if (shieldActive) CinemaColors.Emerald else CinemaColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-
-                // Tab Switcher Pill
+                // Chrome-style Rounded Square Tab Switcher Counter
                 Box(
                     modifier = Modifier
-                        .size(width = 34.dp, height = 38.dp)
+                        .size(36.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(CinemaColors.Surface)
-                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                        .background(CinemaColors.glassCardBrush(false))
+                        .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(12.dp))
                         .clickable { showTabSheet = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(21.dp)
-                        .border(1.5.dp, CinemaColors.TextPrimary, RoundedCornerShape(5.dp)),
+                            .size(20.dp)
+                            .border(1.6.dp, CinemaColors.TextPrimary, RoundedCornerShape(5.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = tabs.size.toString(),
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                // Chrome-style Three-Dot Menu Button (opens Settings & All Features)
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(CinemaColors.glassCardBrush(false))
+                        .border(1.dp, CinemaColors.glassBorderBrush(), CircleShape)
+                        .clickable { showShieldSheet = true },
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = tabs.size.toString(),
+                        text = "⋮",
                         color = CinemaColors.TextPrimary,
-                        fontSize = 11.sp,
+                        fontSize = 19.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
-            }
-
-            // Boss Key 1-Tap Stealth Button
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(CinemaColors.Surface)
-                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
-                    .clickable { triggerBossKey() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "🕵️", fontSize = 14.sp)
-            }
-
-            // 1-Tap Panic Burn Button
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                CinemaColors.Crimson.copy(alpha = 0.25f),
-                                CinemaColors.Flame.copy(alpha = 0.22f)
-                            )
-                        )
-                    )
-                    .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.6f), RoundedCornerShape(12.dp))
-                    .clickable { panicBurnAll() },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(text = "🔥", fontSize = 16.sp)
-            }
             }
 
             if (omniboxSuggestions.isNotEmpty() && isEditingAddress) {
@@ -3494,12 +3580,15 @@ class MainActivity : ComponentActivity() {
 
     @Composable
     private fun BottomNavBar(activeTab: BrowserTab) {
+        val barShape = RoundedCornerShape(CinemaColors.glassCornerDp.dp)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 6.dp)
                 .height(48.dp)
-                .background(CinemaColors.BgAmoled)
-                .border(1.dp, CinemaColors.Border)
+                .clip(barShape)
+                .background(CinemaColors.glassCardBrush(elevated = true))
+                .border(1.dp, CinemaColors.glassBorderBrush(), barShape)
                 .padding(horizontal = 12.dp),
             horizontalArrangement = Arrangement.SpaceAround,
             verticalAlignment = Alignment.CenterVertically
@@ -3572,10 +3661,12 @@ class MainActivity : ComponentActivity() {
         var homeSearchQuery by androidx.compose.runtime.remember { mutableStateOf("") }
         var homeSuggestions by androidx.compose.runtime.remember { mutableStateOf<List<OmniboxSuggestion>>(emptyList()) }
         var showAddDialRow by androidx.compose.runtime.remember { mutableStateOf(false) }
+        var editShortcutsMode by androidx.compose.runtime.remember { mutableStateOf(false) }
         var newDialTitle by androidx.compose.runtime.remember { mutableStateOf("") }
         var newDialUrl by androidx.compose.runtime.remember { mutableStateOf("") }
         val focusManager = LocalFocusManager.current
         val activeTab = currentTab()
+        val cardRadius = CinemaColors.glassCornerDp.dp
 
         LaunchedEffect(homeSearchQuery) {
             if (homeSearchQuery.trim().length < 2) {
@@ -3586,423 +3677,445 @@ class MainActivity : ComponentActivity() {
             homeSuggestions = BrowserDataStore.fetchOmniboxSuggestions(this@MainActivity, homeSearchQuery)
         }
 
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(CinemaColors.BgAmoled)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Compact Commercial Header & Privacy Stats
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(CinemaColors.SurfaceHigh, CinemaColors.Surface)
+            // Luminous Liquid Glass ambient refraction backdrop
+            if (CinemaColors.liquidGlassEnabled) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    CinemaColors.glassTintColor.copy(alpha = if (CinemaColors.isLightTheme) 0.18f else 0.20f),
+                                    CinemaColors.Violet.copy(alpha = if (CinemaColors.isLightTheme) 0.08f else 0.11f),
+                                    CinemaColors.BgAmoled
+                                )
+                            )
                         )
-                    )
-                    .border(
-                        1.dp,
-                        Brush.linearGradient(listOf(CinemaColors.Cyan.copy(alpha = 0.45f), CinemaColors.Crimson.copy(alpha = 0.45f))),
-                        RoundedCornerShape(22.dp)
-                    )
-                    .padding(16.dp)
+                )
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                // Minimal Chrome-style Top Status Bar (Shield count + Liquid Glass Settings pill)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(CinemaColors.glassCardBrush(false))
+                            .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(18.dp))
+                            .clickable { showShieldSheet = true }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Column {
-                            Text(
-                                text = "XBROWSER",
-                                color = CinemaColors.TextPrimary,
-                                fontSize = 20.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                letterSpacing = 1.4.sp
-                            )
-                            Text(
-                                text = if (activeTab.isIncognito) "Tab Ẩn Danh • Không lưu lịch sử" else "Tìm kiếm Google • Trình duyệt tốc độ cao",
-                                color = if (activeTab.isIncognito) CinemaColors.Violet else CinemaColors.TextSecondary,
-                                fontSize = 11.sp
-                            )
+                        Text(
+                            text = if (activeTab.isIncognito) "🕵️ Ẩn danh" else "🛡 ${blockedAdsCount + blockedPopupsCount} chặn",
+                            color = if (activeTab.isIncognito) CinemaColors.Violet else CinemaColors.Emerald,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(CinemaColors.glassCardBrush(false))
+                                .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(18.dp))
+                                .clickable {
+                                    refreshLibraryLists()
+                                    libraryTabIndex = 0
+                                    showLibrarySheet = true
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("★ Thư viện", color = CinemaColors.TextPrimary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                         }
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(CinemaColors.Cyan.copy(alpha = 0.14f))
-                                .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(CinemaColors.glassCardBrush(false))
+                                .border(1.dp, CinemaColors.glassBorderBrush(CinemaColors.glassTintColor), RoundedCornerShape(18.dp))
                                 .clickable { showShieldSheet = true }
-                                .padding(horizontal = 11.dp, vertical = 6.dp)
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "⚙ Cài đặt",
-                                color = CinemaColors.Cyan,
+                                text = if (CinemaColors.liquidGlassEnabled) "💎 Kính Lỏng" else "⚙ Giao diện",
+                                color = CinemaColors.glassTintColor,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
                     }
-
-                    val savedDataMb = String.format("%.1f MB", blockedAdsCount * 0.16f)
-                    val savedSec = blockedAdsCount * 2
-                    val savedTimeStr = if (savedSec >= 60) "${savedSec / 60}p" else "${savedSec}s"
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        StatTile(
-                            title = "QC & Tracker",
-                            value = blockedAdsCount.toString(),
-                            accent = CinemaColors.Crimson,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatTile(
-                            title = "Tiết Kiệm",
-                            value = savedDataMb,
-                            accent = CinemaColors.Emerald,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatTile(
-                            title = "Tgian Lưu",
-                            value = savedTimeStr,
-                            accent = CinemaColors.Cyan,
-                            modifier = Modifier.weight(1f)
-                        )
-                        StatTile(
-                            title = "Tab Khóa",
-                            value = blockedPopupsCount.toString(),
-                            accent = CinemaColors.Flame,
-                            modifier = Modifier.weight(1f)
-                        )
-                    }
                 }
-            }
 
-            // Google Search Card + 1-Tap Paste & Go
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(CinemaColors.Surface)
-                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(18.dp))
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Iconic Chrome-Style Multicolor Google Centerpiece
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = "G Tìm kiếm Google",
-                        color = CinemaColors.Cyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = appThemePreset.shortBadge,
-                        color = CinemaColors.TextMuted,
-                        fontSize = 10.sp,
-                        modifier = Modifier.clickable { showShieldSheet = true }
-                    )
-                }
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(CinemaColors.BgAmoled)
-                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
-                        .padding(horizontal = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("🔍", fontSize = 14.sp)
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(modifier = Modifier.weight(1f)) {
-                        if (homeSearchQuery.isEmpty()) {
-                            Text(
-                                text = "Tìm với Google hoặc nhập địa chỉ web...",
-                                color = CinemaColors.TextMuted,
-                                fontSize = 13.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        BasicTextField(
-                            value = homeSearchQuery,
-                            onValueChange = { homeSearchQuery = it },
-                            singleLine = true,
-                            textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 13.sp),
-                            cursorBrush = SolidColor(CinemaColors.Cyan),
-                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                            keyboardActions = KeyboardActions(
-                                onSearch = {
-                                    if (homeSearchQuery.isNotBlank()) {
-                                        focusManager.clearFocus()
-                                        onNavigate(homeSearchQuery)
-                                    }
-                                }
-                            ),
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                    Text(
-                        text = "🎤",
-                        fontSize = 15.sp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(CinemaColors.Cyan.copy(alpha = 0.16f))
-                            .clickable {
-                                focusManager.clearFocus()
-                                startVoiceSearch()
-                            }
-                            .padding(horizontal = 7.dp, vertical = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text(
-                        text = "📋 Dán",
-                        color = CinemaColors.Cyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(CinemaColors.SurfaceHigh)
-                            .clickable {
-                                val pasted = readClipboardText()
-                                if (pasted.isNotBlank()) {
-                                    focusManager.clearFocus()
-                                    onNavigate(pasted)
-                                } else {
-                                    showTransientStatus("Clipboard đang trống")
-                                }
-                            }
-                            .padding(horizontal = 8.dp, vertical = 5.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(CinemaColors.Crimson)
-                            .clickable {
-                                if (homeSearchQuery.isNotBlank()) {
-                                    focusManager.clearFocus()
-                                    onNavigate(homeSearchQuery)
-                                }
-                            }
-                            .padding(horizontal = 12.dp, vertical = 6.dp)
-                    ) {
+                    if (activeTab.isIncognito) {
                         Text(
-                            text = "Đi",
-                            color = Color.White,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold
+                            text = "🕵️",
+                            fontSize = 36.sp
                         )
-                    }
-                }
-                if (homeSuggestions.isNotEmpty()) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(CinemaColors.BgAmoled)
-                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(10.dp))
-                    ) {
-                        homeSuggestions.forEach { sug ->
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        homeSuggestions = emptyList()
-                                        focusManager.clearFocus()
-                                        onNavigate(sug.targetInput)
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
+                        Text(
+                            text = "Chế Độ Ẩn Danh",
+                            color = CinemaColors.Violet,
+                            fontSize = 22.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            val letters = listOf(
+                                "G" to Color(0xFF4285F4),
+                                "o" to Color(0xFFEA4335),
+                                "o" to Color(0xFFFBBC05),
+                                "g" to Color(0xFF4285F4),
+                                "l" to Color(0xFF34A853),
+                                "e" to Color(0xFFEA4335)
+                            )
+                            letters.forEach { (ch, col) ->
                                 Text(
-                                    text = when (sug.kind) {
-                                        SuggestionKind.BOOKMARK -> "★"
-                                        SuggestionKind.HISTORY -> "🕘"
-                                        SuggestionKind.GOOGLE -> "🔍"
-                                    },
-                                    fontSize = 12.sp,
-                                    color = if (sug.kind == SuggestionKind.BOOKMARK) CinemaColors.Gold else CinemaColors.Cyan
-                                )
-                                Text(
-                                    text = sug.text,
-                                    color = CinemaColors.TextPrimary,
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
+                                    text = ch,
+                                    color = col,
+                                    fontSize = 38.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = (-0.5).sp
                                 )
                             }
                         }
                     }
-                }
-            }
-
-            // Speed Dial Shortcuts + Custom Add
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
                     Text(
-                        text = "LỐI TẮT TRANG CHỦ",
+                        text = if (activeTab.isIncognito) "Không lưu lịch sử • Không lưu phiên tab"
+                        else "XBrowser • ${appThemePreset.label}",
                         color = CinemaColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                    Text(
-                        text = if (showAddDialRow) "✕ Đóng" else "+ Thêm lối tắt",
-                        color = CinemaColors.Cyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { showAddDialRow = !showAddDialRow }
-                            .padding(4.dp)
+                        fontSize = 11.sp
                     )
                 }
 
-                if (showAddDialRow) {
-                    Column(
+                // Floating Chrome Liquid Glass Search Pill
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(CinemaColors.Surface)
-                            .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                            .height(54.dp)
+                            .clip(RoundedCornerShape(28.dp))
+                            .background(CinemaColors.glassCardBrush(elevated = true))
+                            .border(1.2.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(28.dp))
+                            .padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Box(
-                                modifier = Modifier
-                                    .weight(0.9f)
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(CinemaColors.BgAmoled)
-                                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(9.dp))
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (newDialTitle.isEmpty()) Text("Tên (vd: Phim)", color = CinemaColors.TextMuted, fontSize = 11.sp)
-                                BasicTextField(
-                                    value = newDialTitle,
-                                    onValueChange = { newDialTitle = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
-                                    cursorBrush = SolidColor(CinemaColors.Cyan),
-                                    modifier = Modifier.fillMaxWidth()
+                        Text("🔍", fontSize = 16.sp)
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Box(modifier = Modifier.weight(1f)) {
+                            if (homeSearchQuery.isEmpty()) {
+                                Text(
+                                    text = "Tìm với Google hoặc nhập URL",
+                                    color = CinemaColors.TextMuted,
+                                    fontSize = 14.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .weight(1.4f)
-                                    .height(36.dp)
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(CinemaColors.BgAmoled)
-                                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(9.dp))
-                                    .padding(horizontal = 8.dp),
-                                contentAlignment = Alignment.CenterStart
-                            ) {
-                                if (newDialUrl.isEmpty()) Text("https://...", color = CinemaColors.TextMuted, fontSize = 11.sp)
-                                BasicTextField(
-                                    value = newDialUrl,
-                                    onValueChange = { newDialUrl = it },
-                                    singleLine = true,
-                                    textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
-                                    cursorBrush = SolidColor(CinemaColors.Cyan),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                            }
+                            BasicTextField(
+                                value = homeSearchQuery,
+                                onValueChange = { homeSearchQuery = it },
+                                singleLine = true,
+                                textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 14.sp),
+                                cursorBrush = SolidColor(CinemaColors.glassTintColor),
+                                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                keyboardActions = KeyboardActions(
+                                    onSearch = {
+                                        if (homeSearchQuery.isNotBlank()) {
+                                            focusManager.clearFocus()
+                                            onNavigate(homeSearchQuery)
+                                        }
+                                    }
+                                ),
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(CinemaColors.Cyan.copy(alpha = 0.18f))
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(CinemaColors.glassTintColor.copy(alpha = 0.16f))
                                 .clickable {
-                                    if (newDialUrl.isNotBlank()) {
-                                        val norm = normalizeInputToUrl(newDialUrl)
-                                        val label = newDialTitle.ifBlank { AdBlockEngine.extractBaseDomain(norm) }
-                                        speedDials.add(SpeedDialItem(title = label, url = norm, accentHex = 0xFF9B6BFF))
-                                        BrowserDataStore.saveSpeedDials(this@MainActivity, speedDials.toList())
-                                        newDialTitle = ""
-                                        newDialUrl = ""
-                                        showAddDialRow = false
-                                        showTransientStatus("Đã thêm lối tắt $label")
-                                    }
-                                }
-                                .padding(vertical = 7.dp),
+                                    focusManager.clearFocus()
+                                    startVoiceSearch()
+                                },
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Lưu Lối Tắt", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Text("🎤", fontSize = 16.sp)
+                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(CinemaColors.SurfaceHigh.copy(alpha = 0.85f))
+                                .clickable {
+                                    if (homeSearchQuery.isNotBlank()) {
+                                        focusManager.clearFocus()
+                                        onNavigate(homeSearchQuery)
+                                    } else {
+                                        val pasted = readClipboardText()
+                                        if (pasted.isNotBlank()) {
+                                            focusManager.clearFocus()
+                                            onNavigate(pasted)
+                                        } else {
+                                            showTransientStatus("Clipboard đang trống")
+                                        }
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (homeSearchQuery.isNotBlank()) "➔" else "📋",
+                                color = CinemaColors.glassTintColor,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    if (homeSuggestions.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(cardRadius))
+                                .background(CinemaColors.glassCardBrush(elevated = true))
+                                .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(cardRadius))
+                        ) {
+                            homeSuggestions.forEach { sug ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            homeSuggestions = emptyList()
+                                            focusManager.clearFocus()
+                                            onNavigate(sug.targetInput)
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Text(
+                                        text = when (sug.kind) {
+                                            SuggestionKind.BOOKMARK -> "★"
+                                            SuggestionKind.HISTORY -> "🕘"
+                                            SuggestionKind.GOOGLE -> "🔍"
+                                        },
+                                        fontSize = 13.sp,
+                                        color = if (sug.kind == SuggestionKind.BOOKMARK) CinemaColors.Gold else CinemaColors.glassTintColor
+                                    )
+                                    Text(
+                                        text = sug.text,
+                                        color = CinemaColors.TextPrimary,
+                                        fontSize = 13.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }
 
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(2),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height((((speedDials.size + 1) / 2) * 74).coerceAtLeast(80).dp),
-                    userScrollEnabled = false
+                // Chrome-Style 4-Column Circular Glass Shortcuts
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(speedDials, key = { it.id }) { item ->
-                        val accent = Color(item.accentHex)
-                        Row(
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "LỐI TẮT",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                text = if (editShortcutsMode) "Xong" else "Sửa",
+                                color = if (editShortcutsMode) CinemaColors.Emerald else CinemaColors.TextMuted,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier
+                                    .clickable { editShortcutsMode = !editShortcutsMode }
+                                    .padding(4.dp)
+                            )
+                            Text(
+                                text = if (showAddDialRow) "✕ Đóng" else "+ Thêm",
+                                color = CinemaColors.glassTintColor,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clickable { showAddDialRow = !showAddDialRow }
+                                    .padding(4.dp)
+                            )
+                        }
+                    }
+
+                    if (showAddDialRow) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(64.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(CinemaColors.Surface)
-                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
-                                .clickable { onNavigate(item.url) }
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                .clip(RoundedCornerShape(cardRadius))
+                                .background(CinemaColors.glassCardBrush(elevated = true))
+                                .border(1.dp, CinemaColors.glassBorderBrush(CinemaColors.glassTintColor), RoundedCornerShape(cardRadius))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(0.9f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (newDialTitle.isEmpty()) Text("Tên lối tắt", color = CinemaColors.TextMuted, fontSize = 11.sp)
+                                    BasicTextField(
+                                        value = newDialTitle,
+                                        onValueChange = { newDialTitle = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
+                                        cursorBrush = SolidColor(CinemaColors.glassTintColor),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1.4f)
+                                        .height(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(CinemaColors.BgAmoled.copy(alpha = 0.7f))
+                                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp),
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    if (newDialUrl.isEmpty()) Text("https://...", color = CinemaColors.TextMuted, fontSize = 11.sp)
+                                    BasicTextField(
+                                        value = newDialUrl,
+                                        onValueChange = { newDialUrl = it },
+                                        singleLine = true,
+                                        textStyle = TextStyle(color = CinemaColors.TextPrimary, fontSize = 12.sp),
+                                        cursorBrush = SolidColor(CinemaColors.glassTintColor),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
+                                    .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(accent.copy(alpha = 0.18f))
-                                    .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(10.dp)),
+                                    .background(CinemaColors.glassTintColor.copy(alpha = 0.2f))
+                                    .clickable {
+                                        if (newDialUrl.isNotBlank()) {
+                                            val norm = normalizeInputToUrl(newDialUrl)
+                                            val label = newDialTitle.ifBlank { AdBlockEngine.extractBaseDomain(norm) }
+                                            speedDials.add(SpeedDialItem(title = label, url = norm, accentHex = CinemaColors.glassTintHex))
+                                            BrowserDataStore.saveSpeedDials(this@MainActivity, speedDials.toList())
+                                            newDialTitle = ""
+                                            newDialUrl = ""
+                                            showAddDialRow = false
+                                            showTransientStatus("Đã thêm lối tắt $label")
+                                        }
+                                    }
+                                    .padding(vertical = 8.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(
-                                    text = item.title.take(1).uppercase(),
-                                    color = accent,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
+                                Text("Lưu Lối Tắt", color = CinemaColors.glassTintColor, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
-                            Column(modifier = Modifier.weight(1f)) {
+                        }
+                    }
+
+                    val rowsCount = ((speedDials.size + 3) / 4).coerceAtLeast(1)
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height((rowsCount * 92).dp),
+                        userScrollEnabled = false
+                    ) {
+                        items(speedDials, key = { it.id }) { item ->
+                            val accent = Color(item.accentHex)
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .clickable {
+                                        if (editShortcutsMode) removeSpeedDialItem(item.id)
+                                        else onNavigate(item.url)
+                                    }
+                            ) {
+                                Box(contentAlignment = Alignment.TopEnd) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(54.dp)
+                                            .clip(CircleShape)
+                                            .background(CinemaColors.glassCardBrush(elevated = true))
+                                            .border(1.2.dp, CinemaColors.glassBorderBrush(accent), CircleShape),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = item.title.take(1).uppercase(),
+                                            color = accent,
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    if (editShortcutsMode) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(CinemaColors.Crimson),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("✕", color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                                 Text(
                                     text = item.title,
                                     color = CinemaColors.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = AdBlockEngine.extractBaseDomain(item.url).ifBlank { "Web" },
-                                    color = CinemaColors.TextMuted,
                                     fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
                                 )
                             }
                         }
@@ -4293,6 +4406,8 @@ class MainActivity : ComponentActivity() {
                     AppThemePreset.entries.forEach { preset ->
                         val selected = appThemePreset == preset
                         val swatchColor = when (preset) {
+                            AppThemePreset.LIQUID_GLASS_DARK -> Color(0xFF38BDF8)
+                            AppThemePreset.LIQUID_GLASS_LIGHT -> Color(0xFF1A73E8)
                             AppThemePreset.AMOLED_CYBER -> Color(0xFF00E5FF)
                             AppThemePreset.CRIMSON_PRO -> Color(0xFFFB542B)
                             AppThemePreset.EMERALD_PRO -> Color(0xFF18E070)
@@ -4328,6 +4443,127 @@ class MainActivity : ComponentActivity() {
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold
                             )
+                        }
+                    }
+                }
+
+                // Customizable Liquid Glass & Chrome Layout Controls
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(CinemaColors.glassCardBrush(false))
+                        .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(16.dp))
+                        .padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = "💎 TÙY CHỈNH KÍNH LỎNG & BỐ CỤC CHROME",
+                        color = CinemaColors.glassTintColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    ShieldToggleRow(
+                        title = "💎 Hiệu Ứng Kính Lỏng (Liquid Glass)",
+                        subtitle = "Bề mặt trong mờ, ánh xạ viền pha lê & khúc xạ nền mượt mà",
+                        checked = CinemaColors.liquidGlassEnabled
+                    ) { enabled ->
+                        CinemaColors.liquidGlassEnabled = enabled
+                        saveCommercialUiPrefs()
+                    }
+
+                    ShieldToggleRow(
+                        title = "⬇️ Thanh Địa Chỉ Ở Dưới (1 Tay)",
+                        subtitle = "Chuyển thanh địa chỉ kiểu Chrome xuống dưới để bấm ngón cái",
+                        checked = bottomAddressBarEnabled
+                    ) { enabled ->
+                        bottomAddressBarEnabled = enabled
+                        saveCommercialUiPrefs()
+                    }
+
+                    if (CinemaColors.liquidGlassEnabled) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Độ trong suốt kính", color = CinemaColors.TextSecondary, fontSize = 11.sp)
+                                Text("${(CinemaColors.glassOpacity * 100).toInt()}%", color = CinemaColors.glassTintColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = CinemaColors.glassOpacity,
+                                onValueChange = { CinemaColors.glassOpacity = it },
+                                onValueChangeFinished = { saveCommercialUiPrefs() },
+                                valueRange = 0.35f..0.95f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = CinemaColors.glassTintColor,
+                                    activeTrackColor = CinemaColors.glassTintColor
+                                )
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Độ sáng viền pha lê", color = CinemaColors.TextSecondary, fontSize = 11.sp)
+                                Text("${(CinemaColors.glassBorderGlow * 100).toInt()}%", color = CinemaColors.glassTintColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = CinemaColors.glassBorderGlow,
+                                onValueChange = { CinemaColors.glassBorderGlow = it },
+                                onValueChangeFinished = { saveCommercialUiPrefs() },
+                                valueRange = 0.15f..1.0f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = CinemaColors.glassTintColor,
+                                    activeTrackColor = CinemaColors.glassTintColor
+                                )
+                            )
+                        }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                Text("Độ bo góc kính", color = CinemaColors.TextSecondary, fontSize = 11.sp)
+                                Text("${CinemaColors.glassCornerDp}dp", color = CinemaColors.glassTintColor, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            }
+                            Slider(
+                                value = CinemaColors.glassCornerDp.toFloat(),
+                                onValueChange = { CinemaColors.glassCornerDp = it.toInt() },
+                                onValueChangeFinished = { saveCommercialUiPrefs() },
+                                valueRange = 12f..28f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = CinemaColors.glassTintColor,
+                                    activeTrackColor = CinemaColors.glassTintColor
+                                )
+                            )
+                        }
+
+                        Text("Màu ánh kính khúc xạ", color = CinemaColors.TextSecondary, fontSize = 11.sp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            listOf(
+                                0xFF4285F4L to "Chrome",
+                                0xFF00E5FFL to "Băng",
+                                0xFFA855F7L to "Tím",
+                                0xFF10B981L to "Ngọc",
+                                0xFFFF2E63L to "Hồng",
+                                0xFFF59E0BL to "Vàng"
+                            ).forEach { (hex, _) ->
+                                val selectedTint = CinemaColors.glassTintHex == hex
+                                Box(
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(hex))
+                                        .border(
+                                            width = if (selectedTint) 2.5.dp else 1.dp,
+                                            color = if (selectedTint) Color.White else Color.White.copy(alpha = 0.25f),
+                                            shape = CircleShape
+                                        )
+                                        .clickable {
+                                            CinemaColors.glassTintHex = hex
+                                            saveCommercialUiPrefs()
+                                        }
+                                )
+                            }
                         }
                     }
                 }
@@ -4997,26 +5233,34 @@ class MainActivity : ComponentActivity() {
 
                 HorizontalDivider(color = CinemaColors.Border)
 
-                LazyColumn(
+                // Chrome-Style 2-Column Liquid Glass Tab Grid
+                val gridRows = ((tabs.size + 1) / 2).coerceAtLeast(1)
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((tabs.size * 68).coerceIn(80, 320).dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                        .height((gridRows * 124).coerceIn(130, 380).dp)
                 ) {
                     items(tabs, key = { it.id }) { tab ->
                         val isSelected = tab.id == activeTabId
-                        Row(
+                        val cardRadius = (CinemaColors.glassCornerDp - 4).coerceAtLeast(12).dp
+                        val accent = when {
+                            tab.isIncognito -> CinemaColors.Violet
+                            isSelected -> CinemaColors.glassTintColor
+                            else -> CinemaColors.Border
+                        }
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isSelected) CinemaColors.SurfaceHigh
-                                    else CinemaColors.BgAmoled
-                                )
+                                .height(114.dp)
+                                .clip(RoundedCornerShape(cardRadius))
+                                .background(CinemaColors.glassCardBrush(elevated = isSelected))
                                 .border(
-                                    1.dp,
-                                    if (isSelected) CinemaColors.Cyan else CinemaColors.Border,
-                                    RoundedCornerShape(14.dp)
+                                    if (isSelected) 1.6.dp else 1.dp,
+                                    CinemaColors.glassBorderBrush(accentOverride = if (isSelected || tab.isIncognito) accent else null),
+                                    RoundedCornerShape(cardRadius)
                                 )
                                 .clickable {
                                     activeTabId = tab.id
@@ -5026,48 +5270,50 @@ class MainActivity : ComponentActivity() {
                                     syncWebViewVisibility()
                                     onDismiss()
                                 }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .padding(10.dp),
+                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = (if (tab.isIncognito) "🕵️ " else "") + tab.title.ifBlank { if (tab.isIncognito) "Tab Ẩn Danh Mới" else "Tab Mới" },
-                                    color = if (tab.isIncognito) CinemaColors.Violet else CinemaColors.TextPrimary,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = if (tab.isHomePage) (if (tab.isIncognito) "Trang chủ ẩn danh" else "Trang chủ")
-                                    else tab.url,
-                                    color = CinemaColors.TextMuted,
-                                    fontSize = 11.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            if (tab.hasVideo) {
-                                Text(
-                                    text = "🎬",
-                                    fontSize = 13.sp,
-                                    modifier = Modifier.padding(horizontal = 6.dp)
-                                )
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .clip(CircleShape)
-                                    .background(CinemaColors.Crimson.copy(alpha = 0.16f))
-                                    .clickable { closeTab(tab.id) },
-                                contentAlignment = Alignment.Center
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = "✕",
-                                    color = CinemaColors.Crimson,
+                                    text = (if (tab.isIncognito) "🕵️ " else "") + tab.title.ifBlank { if (tab.isIncognito) "Ẩn danh" else "Tab Mới" },
+                                    color = if (tab.isIncognito) CinemaColors.Violet else CinemaColors.TextPrimary,
                                     fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(CinemaColors.Crimson.copy(alpha = 0.18f))
+                                        .clickable { closeTab(tab.id) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text("✕", color = CinemaColors.Crimson, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                if (tab.hasVideo) {
+                                    Text(
+                                        text = "🎬 Đang có video",
+                                        color = CinemaColors.Emerald,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                                Text(
+                                    text = if (tab.isHomePage) (if (tab.isIncognito) "Tab ẩn danh mới" else "Trang chủ Google")
+                                    else AdBlockEngine.extractBaseDomain(tab.url).ifBlank { tab.url },
+                                    color = CinemaColors.TextMuted,
+                                    fontSize = 11.sp,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
@@ -6604,6 +6850,8 @@ class MainActivity : ComponentActivity() {
                     AppThemePreset.entries.forEach { preset ->
                         val selected = appThemePreset == preset
                         val swatchColor = when (preset) {
+                            AppThemePreset.LIQUID_GLASS_DARK -> Color(0xFF38BDF8)
+                            AppThemePreset.LIQUID_GLASS_LIGHT -> Color(0xFF1A73E8)
                             AppThemePreset.AMOLED_CYBER -> Color(0xFF00E5FF)
                             AppThemePreset.CRIMSON_PRO -> Color(0xFFFB542B)
                             AppThemePreset.EMERALD_PRO -> Color(0xFF18E070)

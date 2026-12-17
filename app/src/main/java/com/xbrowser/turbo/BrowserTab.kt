@@ -99,6 +99,8 @@ enum class AppThemePreset(
     val label: String,
     val shortBadge: String
 ) {
+    LIQUID_GLASS_DARK("liquid_dark", "Kính Lỏng Tối", "💎 Kính Tối"),
+    LIQUID_GLASS_LIGHT("liquid_light", "Kính Lỏng Sáng", "🫧 Kính Sáng"),
     AMOLED_CYBER("amoled", "Đen AMOLED", "🌑 AMOLED"),
     CRIMSON_PRO("crimson", "Đỏ Cam Neon", "🔥 Cam Neon"),
     EMERALD_PRO("emerald", "Xanh Ngọc Lục Bảo", "🟢 Ngọc Lục"),
@@ -107,7 +109,7 @@ enum class AppThemePreset(
 
     companion object {
         fun fromCode(code: String?): AppThemePreset {
-            return entries.firstOrNull { it.code == code } ?: AMOLED_CYBER
+            return entries.firstOrNull { it.code == code } ?: LIQUID_GLASS_DARK
         }
     }
 }
