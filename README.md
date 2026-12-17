@@ -1,14 +1,14 @@
-# XBrowser Turbo v3.1.6
+# XBrowser Turbo v4.0.0
 
-Trình duyệt WebView Android ẩn danh tốc độ cao (Kotlin + Jetpack Compose) với giao diện trang chủ gọn gàng, toàn bộ công cụ và **5 bộ giao diện tùy biến** được gom gọn trong **Cài đặt**, tìm kiếm mặc định qua **Google**, hỗ trợ **Add-on Google Chrome (`.crx` / Chrome Web Store)**, bộ tải **Siêu Phân Luồng 32 / 64 / 128 luồng** và lõi phát video đa nền tảng.
+Trình duyệt web Android toàn diện (Kotlin + Jetpack Compose) sẵn sàng thay thế trình duyệt mặc định trên điện thoại — kết hợp đầy đủ tính năng duyệt web hằng ngày (**Trình duyệt mặc định hệ thống**, **Dấu trang / Lịch sử / Quản lý tải xuống**, **Gợi ý tìm kiếm Google trực tiếp**, **Tab Thường & Tab Ẩn Danh**, **Khôi phục phiên Tab**, **Tải tệp HTML5**, **Tìm trong trang**, **Dịch Tiếng Việt 1 chạm**, **Lưu PDF / In**, **Menu giữ lâu liên kết & ảnh**, **Hỗ trợ Add-on Google Chrome**) cùng lõi **Siêu Phân Luồng 32/64/128 luồng**, **Kho Ẩn PIN 4 số** và trình phát video đa nền tảng.
 
 ## Tính năng chính
 
-- **Trang chủ tối giản & Trung tâm Cài Đặt (`⚙ Cài đặt`)**: Màn hình chính tập trung vào thanh tìm kiếm **Google**, thống kê ẩn danh và lối tắt nhanh; toàn bộ cấu hình giao diện, tải nhanh URL, chế độ đọc, nền tối web, bảo mật và cập nhật được gom tập trung trong hộp thoại Cài đặt.
-- **Tùy chọn 5 Giao diện (`AppThemePreset`)**: Tích hợp 5 chủ đề màu sắc (bao gồm `Đỏ Cam Neon`, `Xanh Ngọc Lục Bảo` cùng các chế độ tối/sáng chuyên biệt) chọn trực tiếp trong Cài đặt.
-- **Tìm kiếm Google mặc định (`SearchEngine.GOOGLE`)**: Loại bỏ các máy tìm kiếm phụ, sử dụng thống nhất Google Search trên thanh địa chỉ và màn hình chính.
-- **Hỗ trợ Add-on Google Chrome (`ChromeAddonManager.kt`)**: Cài trực tiếp tệp `.crx`, `.zip`, liên kết Chrome Web Store, ID tiện ích hoặc `.user.js`, kèm bộ tiện ích tích hợp sẵn.
-- **Trình phát Video & Tiện ích duyệt web thông minh**: Thanh ghim nổi trên video đang phát (`Tải`, `PiP`, `2x`), chế độ nền tối website giữ nguyên màu video, tự nâng cấp HTTPS, chế độ đọc sạch bài viết, khóa tab và AdBlock.
-- **Siêu Phân Luồng 32 / 64 / 128 luồng & Kho Ẩn khóa PIN 4 số**: Tải song song HTTP Byte-Range và luồng HLS `.m3u8`, bảo vệ tệp trong kho ẩn với `.nomedia` và mã PIN 4 số.
+- **Trình Duyệt Mặc Định Hệ Thống (`ROLE_BROWSER`)**: Đăng ký đầy đủ `ACTION_VIEW` (`http`/`https`), `ACTION_SEND`, `ACTION_WEB_SEARCH` để mở trực tiếp mọi liên kết từ Zalo, Telegram, Messenger, SMS và đặt làm trình duyệt mặc định ngay trong Cài đặt.
+- **Tab Thường & Tab Ẩn Danh + Khôi Phục Phiên**: Giữ đăng nhập hằng ngày cho tab thường, mở tab ẩn danh riêng biệt không lưu lịch sử, tự khôi phục tab khi mở lại app và tùy chọn tự xóa dữ liệu khi thoát.
+- **Thư Viện Trình Duyệt (`BrowserDataStore.kt`)**: Dấu trang vĩnh viễn (`★`), Lịch sử duyệt web có lọc tìm kiếm, Danh sách Tải xuống, Lối tắt Trang chủ lưu lâu dài và Gợi ý tìm kiếm Google trực tiếp ngay khi gõ.
+- **Tương Thích Web App Toàn Diện**: Hỗ trợ tải lên tệp & nhiều ảnh (`onShowFileChooser`), hộp thoại JS (`alert`/`confirm`/`prompt`), cấp quyền Camera/Micro/GPS có xác nhận, mở liên kết ứng dụng ngoài (`tel:`, `mailto:`, `intent://`, thanh toán) có hỏi xác nhận chống quảng cáo tự chuyển hướng.
+- **Công Cụ Trang Hàng Ngày**: Tìm từ khóa trong trang, Dịch sang Tiếng Việt 1 chạm, Lưu trang thành PDF / In, Chia sẻ liên kết, Cỡ chữ trang web (`80%–150%`), Chế độ Máy tính theo từng tab và Menu giữ lâu liên kết/ảnh.
+- **5 Bộ Giao Diện, Add-on Chrome & Siêu Phân Luồng**: Tùy chọn 5 giao diện (`AppThemePreset`), cài tiện ích `.crx`/`.zip`/Chrome Web Store/`.user.js`, tải song song 32/64/128 luồng, Kho Ẩn khóa PIN 4 số và trình phát video chuẩn TrustedHTML mượt mà trên YouTube, XVideos, Videoxx.
 
 ![XBrowser Turbo UI Mockup](mockups/xbrowser_turbo_ui.jpg)

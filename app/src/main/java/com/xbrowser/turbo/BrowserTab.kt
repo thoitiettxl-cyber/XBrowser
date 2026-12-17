@@ -192,10 +192,12 @@ data class DetectedStream(
 
 class BrowserTab(
     val id: String = UUID.randomUUID().toString(),
-    initialUrl: String = ""
+    initialUrl: String = "",
+    val isIncognito: Boolean = false
 ) {
     var url by mutableStateOf(initialUrl)
-    var title by mutableStateOf("Tab Ẩn Danh Mới")
+    var title by mutableStateOf(if (isIncognito) "Tab Ẩn Danh Mới" else "Tab Mới")
+    var isDesktopSite by mutableStateOf(false)
     var isLoading by mutableStateOf(false)
     var progress by mutableIntStateOf(0)
     var canGoBack by mutableStateOf(false)
@@ -245,7 +247,7 @@ class BrowserTab(
 
     fun resetToHome() {
         url = ""
-        title = "Tab Ẩn Danh Mới"
+        title = if (isIncognito) "Tab Ẩn Danh Mới" else "Tab Mới"
         isLoading = false
         progress = 0
         canGoBack = false
