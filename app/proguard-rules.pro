@@ -18,6 +18,13 @@
 -keep class com.google.zxing.** { *; }
 -dontwarn com.google.zxing.**
 
+# Preserve AndroidX WebKit & Media3 ExoPlayer (Engine+ v7.0)
+-keep class androidx.webkit.** { *; }
+-dontwarn androidx.webkit.**
+-keep class androidx.media3.** { *; }
+-dontwarn androidx.media3.**
+-dontwarn org.chromium.**
+
 # Preserve reflection / JSON / crypto models
 -keep class org.json.** { *; }
 -dontwarn java.lang.invoke.StringConcatFactory

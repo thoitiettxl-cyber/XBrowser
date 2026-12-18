@@ -12,8 +12,8 @@ android {
         applicationId = "com.xbrowser.turbo"
         minSdk = 26
         targetSdk = 36
-        versionCode = 28
-        versionName = "6.1.0"
+        versionCode = 29
+        versionName = "7.0.0"
     }
 
     buildTypes {
@@ -65,6 +65,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     implementation("com.google.zxing:core:3.5.3")
+    implementation("androidx.webkit:webkit:1.13.0")
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-dash:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
     testImplementation("junit:junit:4.13.2")
     debugImplementation("androidx.compose.ui:ui-tooling")
 }

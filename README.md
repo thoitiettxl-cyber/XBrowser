@@ -1,6 +1,14 @@
-# XBrowser Turbo v6.1.0 Commercial Edition
+# XBrowser Turbo v7.0.0 Engine+ Edition
 
-Trình duyệt web Android **bản thương mại hoàn chỉnh** (Kotlin + Jetpack Compose + R8 Release tối ưu) — tinh gọn giao diện mượt mà kiểu Chrome/Safari (**bỏ thanh tìm kiếm kép ở Trang chủ**, **thanh địa chỉ gọn gàng hiện tên miền sạch**, **thanh Video Turbo gom gọn 1 hàng mở rộng theo nhu cầu**, **thanh điều hướng đáy 5 nút chuẩn mực**, **Trung tâm Điều khiển 4 Tab gọn gàng** và **tinh chỉnh bộ lọc 4K HDR màu tự nhiên chuẩn GPU CSS, hết hoàn toàn lỗi lớp phủ trắng/X-quang**) kết hợp trọn bộ 11 nâng cấp thương mại v6.0, **Tự Sửa Link Lách Luật**, **12 nâng cấp Flagship v5.0**, **Kho Ẩn đa định dạng**, **Gọi AI Gemini** và **Đồng bộ Tài khoản Google**.
+Trình duyệt web Android **kiến trúc lõi Engine+ (vượt xa WebView gốc)** được xây dựng trên Kotlin + Jetpack Compose + Material Design 3 + AndroidX WebKit (`document_start`) + **AndroidX Media3 ExoPlayer phần cứng**, kết hợp giao diện Kính Lỏng tối giản gọn gàng và toàn bộ hệ sinh thái thương mại.
+
+## Nâng cấp Kiến Trúc Lõi Engine+ v7.0.0
+
+- **⚡ Trình Phát Video Phần Cứng Media3 ExoPlayer (`NativeVideoEngine.kt`)**: Bấm **`⚡ Exo`** trên Thanh Video hoặc bảng Nguồn để phát thẳng luồng `.m3u8` (HLS), `.mpd` (DASH), `.mp4` bằng bộ giải mã phần cứng Android (tự chuyển tiếp Cookie/Referer/User-Agent chống lỗi 403), hỗ trợ chọn độ phân giải đa luồng thật (`Auto`/`2160p`/`1080p`/`720p`), zoom 2 ngón 6x + kéo thả, vuốt Sáng/Âm lượng/Tua, giữ 2x, tốc độ 3x, PiP & tải 128 luồng.
+- **🌐 Lõi Mạng DNS-over-HTTPS (DoH) Thật (`DoHResolverEngine`)**: Phân giải DNS mã hóa thật qua **Cloudflare 1.1.1.1**, **AdGuard DNS (Chặn QC cấp DNS)**, **Google DoH** và **Quad9 Bảo mật** kèm bộ nhớ đệm TTL 512 miền, tự động chặn miền sinkhole ngay tại `shouldInterceptRequest` và nạp trước tên miền tăng tốc mở trang.
+- **🥷 Lõi Chống Lộ Dấu WebView & Khiên Fingerprint ngay từ `document_start` (`EnginePlusStealthCore`)**: Dùng `WebViewCompat.addDocumentStartJavaScript` chạy **trước mọi dòng JS của website** — giả lập chuẩn `navigator.userAgentData` (Client Hints Chrome thật Mobile/PC), ẩn `navigator.webdriver`, bổ sung `window.chrome` đầy đủ và khiên chống định danh Canvas/WebGL theo phiên (100% chuẩn CSP `TrustedHTML`).
+- **🧩 Lõi Add-on v2 Chuẩn Máy Tính (`ChromeAddonManager` + `NativeGmXhrEngine`)**: Hỗ trợ `@run-at document-start` thực thụ, tự tải & lưu cục bộ thư viện `@require`, và cầu nối **`GM_xmlhttpRequest` / `GM.xmlHttpRequest` vượt CORS gốc bằng Kotlin**.
+- **🖼️ Ảnh Xem Trước Tab Thật (`TabThumbnailCache` + Material 3 Tab Switcher)**: Chụp ảnh xem trước trực tiếp cho từng tab (giới hạn RAM LRU 16 tab) hiển thị trong lưới 2 cột kiểu Chrome & nâng cấp vùng chạm chuẩn Material Design 3.
 
 ## Nâng cấp Trải nghiệm & Sửa lỗi v6.1.0
 

@@ -69,12 +69,16 @@ enum class DnsBoostProvider(
 ) {
     OFF("Mặc định mạng", ""),
     CLOUDFLARE("Cloudflare 1.1.1.1", "https://cloudflare-dns.com/dns-query"),
-    ADGUARD("AdGuard DNS (Chặn QC)", "https://dns.adguard-dns.com/resolve");
+    ADGUARD("AdGuard DNS (Chặn QC)", "https://dns.adguard-dns.com/resolve"),
+    GOOGLE("Google DoH 8.8.8.8", "https://dns.google/resolve"),
+    QUAD9("Quad9 Bảo Mật", "https://dns.quad9.net:5053/dns-query");
 
     fun next(): DnsBoostProvider = when (this) {
         OFF -> CLOUDFLARE
         CLOUDFLARE -> ADGUARD
-        ADGUARD -> OFF
+        ADGUARD -> GOOGLE
+        GOOGLE -> QUAD9
+        QUAD9 -> OFF
     }
 }
 
@@ -262,6 +266,7 @@ class BrowserTab(
     val detectedStreams = mutableStateListOf<DetectedStream>()
 
     var webView: WebView? = null
+    var documentStartHandler: androidx.webkit.ScriptHandler? = null
 
     val isHomePage: Boolean
         get() = url.isBlank() || url == "about:blank"

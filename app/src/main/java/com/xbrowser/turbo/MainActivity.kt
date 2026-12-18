@@ -549,6 +549,9 @@ class MainActivity : ComponentActivity() {
     private var cleanUrlEnabled by mutableStateOf(true)
     private var antiPhishingEnabled by mutableStateOf(true)
     private var hapticsEnabled by mutableStateOf(true)
+    private var antiWebViewStealthEnabled by mutableStateOf(true)
+    private var fingerprintShieldEnabled by mutableStateOf(true)
+    private var activeExoStream by mutableStateOf<NativeExoStreamRequest?>(null)
 
     private var showOnboarding by mutableStateOf(false)
     private var showPrivacyDashboard by mutableStateOf(false)
@@ -849,6 +852,9 @@ class MainActivity : ComponentActivity() {
         if (index < 0) return
 
         val removed = tabs.removeAt(index)
+        runCatching { removed.documentStartHandler?.remove() }
+        removed.documentStartHandler = null
+        TabThumbnailCache.remove(removed.id)
         removed.webView?.let { wv ->
             if (removed.isIncognito || wipeOnExitEnabled) {
                 wv.clearHistory()
@@ -1171,6 +1177,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun selectTabById(tabId: String) {
+        val prev = currentTab()
+        if (!prev.isHomePage && prev.id != tabId) {
+            TabThumbnailCache.capture(prev.id, prev.webView)
+        }
         val target = tabs.firstOrNull { it.id == tabId } ?: return
         activeTabId = target.id
         target.lastActiveMs = System.currentTimeMillis()
@@ -1184,6 +1194,45 @@ class MainActivity : ComponentActivity() {
         }
         syncWebViewVisibility()
         if (tabFreezerEnabled) autoFreezeOldBackgroundTabs()
+    }
+
+    private fun refreshDocumentStartScriptForTab(tab: BrowserTab) {
+        val wv = tab.webView ?: return
+        tab.documentStartHandler = EnginePlusStealthCore.attachDocumentStartScript(
+            webView = wv,
+            existingHandler = tab.documentStartHandler,
+            context = this,
+            stealthEnabled = antiWebViewStealthEnabled,
+            fingerprintShieldEnabled = fingerprintShieldEnabled,
+            desktopMode = isDesktopModeEffective(tab)
+        )
+    }
+
+    private fun refreshDocumentStartScriptsAllTabs() {
+        tabs.forEach { refreshDocumentStartScriptForTab(it) }
+    }
+
+    private fun launchNativeExoPlayer(tab: BrowserTab, rawStreamUrl: String) {
+        val candidate = rawStreamUrl.ifBlank {
+            tab.directMp4Url.ifBlank {
+                tab.highestStreamUrl.ifBlank { tab.detectedStreams.firstOrNull()?.url.orEmpty() }
+            }
+        }
+        if (candidate.isBlank()) {
+            showTransientStatus("Chưa bắt được luồng video — hãy bấm Play trên trang trước!")
+            return
+        }
+        runVideoJs(tab, "try{document.querySelectorAll('video').forEach(function(v){v.pause();});}catch(e){}")
+        val cookie = runCatching { CookieManager.getInstance().getCookie(tab.url).orEmpty() }.getOrDefault("")
+        val referer = tab.detectedStreams.firstOrNull { it.url == candidate }?.referer?.ifBlank { tab.url } ?: tab.url
+        val ua = resolveUserAgentForTab(tab, candidate)
+        activeExoStream = NativeExoStreamRequest(
+            streamUrl = candidate,
+            title = tab.title.ifBlank { AdBlockEngine.extractBaseDomain(tab.url) },
+            referer = referer,
+            cookie = cookie,
+            userAgent = ua
+        )
     }
 
     private fun autoFreezeOldBackgroundTabs() {
@@ -1203,6 +1252,7 @@ class MainActivity : ComponentActivity() {
         var count = 0
         tabs.forEach { tab ->
             if (tab.id != activeTabId && !tab.isHomePage && !tab.isFrozen && tab.webView != null) {
+                TabThumbnailCache.capture(tab.id, tab.webView)
                 tab.webView?.onPause()
                 tab.isFrozen = true
                 count++
@@ -2062,6 +2112,14 @@ class MainActivity : ComponentActivity() {
             }
 
             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+            tab.documentStartHandler = EnginePlusStealthCore.attachDocumentStartScript(
+                webView = this,
+                existingHandler = tab.documentStartHandler,
+                context = this@MainActivity,
+                stealthEnabled = antiWebViewStealthEnabled,
+                fingerprintShieldEnabled = fingerprintShieldEnabled,
+                desktopMode = isDesktopModeEffective(tab)
+            )
 
             setFindListener { activeMatchOrdinal, numberOfMatches, _ ->
                 runOnUiThread {
@@ -2296,6 +2354,35 @@ class MainActivity : ComponentActivity() {
                         )
                     }
                 }
+
+                @JavascriptInterface
+                fun gmXhr(reqId: String, method: String, url: String, headersJson: String, body: String) {
+                    val ua = resolveUserAgentForTab(tab, url)
+                    NativeGmXhrEngine.executeAsync(
+                        method = method,
+                        url = url,
+                        headersJson = headersJson,
+                        body = body.ifEmpty { null },
+                        userAgent = ua
+                    ) { res ->
+                        val payload = org.json.JSONObject().apply {
+                            put("ok", res.ok)
+                            put("status", res.status)
+                            put("statusText", res.statusText)
+                            put("responseText", res.responseText)
+                            put("responseHeaders", res.responseHeaders)
+                            put("finalUrl", res.finalUrl)
+                            put("error", res.error)
+                        }.toString()
+                        val safeId = org.json.JSONObject.quote(reqId)
+                        runOnUiThread {
+                            tab.webView?.evaluateJavascript(
+                                "if(window.__xbGmXhrDispatch){window.__xbGmXhrDispatch($safeId,$payload);}",
+                                null
+                            )
+                        }
+                    }
+                }
             }, "AndroidVideoBridge")
 
             webViewClient = object : WebViewClient() {
@@ -2312,6 +2399,16 @@ class MainActivity : ComponentActivity() {
                         return AdBlockEngine.createEmptyResponse()
                     }
                     if (isAdBlockEffectiveForUrl(tab.url)) {
+                        if (dnsBoostProvider != DnsBoostProvider.OFF) {
+                            val reqHost = DoHResolverEngine.extractHost(reqUrl)
+                            if (reqHost.isNotBlank() && DoHResolverEngine.isKnownDnsBlocked(reqHost)) {
+                                view?.post {
+                                    blockedAdsCount++
+                                    PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
+                                }
+                                return AdBlockEngine.createEmptyResponse()
+                            }
+                        }
                         if (AdBlockEngine.isVastOrPrerollRequest(reqUrl)) {
                             view?.post {
                                 blockedAdsCount++
@@ -2536,6 +2633,11 @@ class MainActivity : ComponentActivity() {
                             view.evaluateJavascript(AdBlockEngine.buildSeekToTimeJs(savedSec), null)
                         }, 900L)
                     }
+                    view?.postDelayed({
+                        if (tab.id == activeTabId && !tab.isHomePage) {
+                            TabThumbnailCache.capture(tab.id, view)
+                        }
+                    }, 480L)
                 }
             }
 
@@ -3157,6 +3259,8 @@ class MainActivity : ComponentActivity() {
         cleanUrlEnabled = prefs.getBoolean("clean_url", true)
         antiPhishingEnabled = prefs.getBoolean("anti_phishing", true)
         hapticsEnabled = prefs.getBoolean("haptics_on", true)
+        antiWebViewStealthEnabled = prefs.getBoolean("anti_webview_stealth", true)
+        fingerprintShieldEnabled = prefs.getBoolean("fp_shield", true)
     }
 
     private fun saveCommercialUiPrefs() {
@@ -3189,6 +3293,8 @@ class MainActivity : ComponentActivity() {
             .putBoolean("clean_url", cleanUrlEnabled)
             .putBoolean("anti_phishing", antiPhishingEnabled)
             .putBoolean("haptics_on", hapticsEnabled)
+            .putBoolean("anti_webview_stealth", antiWebViewStealthEnabled)
+            .putBoolean("fp_shield", fingerprintShieldEnabled)
             .apply()
     }
 
@@ -3356,20 +3462,7 @@ class MainActivity : ComponentActivity() {
     private fun prewarmDnsHost(url: String) {
         val provider = dnsBoostProvider
         if (provider == DnsBoostProvider.OFF) return
-        val host = runCatching { Uri.parse(url).host }.getOrNull() ?: return
-        if (host.isBlank()) return
-        Thread {
-            runCatching {
-                val queryUrl = "${provider.endpoint}?name=$host&type=A"
-                val conn = (URL(queryUrl).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 3_500
-                    readTimeout = 3_500
-                    setRequestProperty("Accept", "application/dns-json")
-                }
-                conn.inputStream.use { it.readBytes() }
-                conn.disconnect()
-            }
-        }.start()
+        DoHResolverEngine.prefetchUrl(url, provider)
     }
 
     private fun cycleFitMode(tab: BrowserTab) {
@@ -3619,6 +3712,7 @@ class MainActivity : ComponentActivity() {
                     selectedWebText = ""
                     selectedWebTranslation = null
                 }
+                activeExoStream != null -> activeExoStream = null
                 showLibrarySheet -> showLibrarySheet = false
                 showVaultSheet -> closeVaultOverlay()
                 showSpeedTestSheet -> {
@@ -4202,6 +4296,10 @@ class MainActivity : ComponentActivity() {
                         runVideoJs(activeTab, AdBlockEngine.buildLaunchCinemaPlayerJs(streamUrl))
                         showTransientStatus("🎬 Đã mở luồng video trên Trình phát Cinema!")
                     },
+                    onLaunchExoPlayer = { streamUrl ->
+                        showStreamSheet = false
+                        launchNativeExoPlayer(activeTab, streamUrl)
+                    },
                     onCopyStream = { streamUrl -> copyTextToClipboard(streamUrl) },
                     onDownloadStream = { streamUrl -> startHyperDownload(activeTab, streamUrl, toVault = false) },
                     onDownloadToVault = { streamUrl -> startHyperDownload(activeTab, streamUrl, toVault = true) },
@@ -4225,6 +4323,20 @@ class MainActivity : ComponentActivity() {
                 PrivateVaultOverlay(
                     onDismiss = { closeVaultOverlay() },
                     onPreviewItem = { item -> activeVaultPreview = item }
+                )
+            }
+
+            // Engine+ v7.0 Native Media3 ExoPlayer Hardware Video Overlay
+            val exoReq = activeExoStream
+            if (exoReq != null) {
+                NativeExoPlayerOverlay(
+                    request = exoReq,
+                    backgroundPlayEnabled = backgroundPlayGlobal,
+                    onRequestPip = { enterVideoPip() },
+                    onDownloadStream = { url, toVault ->
+                        startHyperDownload(activeTab, url, toVault = toVault)
+                    },
+                    onClose = { activeExoStream = null }
                 )
             }
 
@@ -5016,6 +5128,13 @@ class MainActivity : ComponentActivity() {
                     label = "${formatSpeed(tab.playbackSpeed)}x",
                     accent = CinemaColors.Cyan
                 ) { cycleVideoSpeed(tab) }
+
+                if (primaryDlUrl.isNotBlank() || tab.detectedStreams.isNotEmpty()) {
+                    TurboControlButton(
+                        label = "⚡ Exo",
+                        accent = CinemaColors.Emerald
+                    ) { launchNativeExoPlayer(tab, primaryDlUrl) }
+                }
 
                 if (primaryDlUrl.isNotBlank()) {
                     TurboControlButton(
@@ -6180,20 +6299,46 @@ class MainActivity : ComponentActivity() {
                                     saveCommercialUiPrefs()
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                                ShieldToggleRow(
+                                    title = "🥷 Chống Lộ Dấu WebView (Engine+ Stealth)",
+                                    subtitle = "Giả lập Chrome Client Hints thật & ẩn dấu WebView ngay từ document_start",
+                                    checked = antiWebViewStealthEnabled
+                                ) { enabled ->
+                                    antiWebViewStealthEnabled = enabled
+                                    saveCommercialUiPrefs()
+                                    refreshDocumentStartScriptsAllTabs()
+                                }
+                                HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                                ShieldToggleRow(
+                                    title = "🧬 Khiên Chống Fingerprint (Canvas/WebGL)",
+                                    subtitle = "Nhiễu hóa thông minh Canvas & GPU WebGL chống định danh theo dõi",
+                                    checked = fingerprintShieldEnabled
+                                ) { enabled ->
+                                    fingerprintShieldEnabled = enabled
+                                    saveCommercialUiPrefs()
+                                    refreshDocumentStartScriptsAllTabs()
+                                }
+                                HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                                val dohSnap = DoHResolverEngine.snapshot()
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
                                             dnsBoostProvider = dnsBoostProvider.next()
-                                            showTransientStatus("🌐 DNS Tăng tốc: ${dnsBoostProvider.label}")
+                                            DoHResolverEngine.clearCache()
+                                            showTransientStatus("🌐 DNS DoH: ${dnsBoostProvider.label}")
                                         }
                                         .padding(vertical = 4.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("🌐 DNS Bảo Mật (DoH)", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                                        Text(dnsBoostProvider.label, color = CinemaColors.TextSecondary, fontSize = 11.sp)
+                                        Text("🌐 DNS Bảo Mật (DoH Thực)", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(
+                                            text = "${dnsBoostProvider.label} • Cache ${dohSnap.cacheHits} • ${dohSnap.avgLatencyMs}ms",
+                                            color = CinemaColors.TextSecondary,
+                                            fontSize = 11.sp
+                                        )
                                     }
                                     Text("Đổi ›", color = CinemaColors.Cyan, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                 }
@@ -6550,7 +6695,36 @@ class MainActivity : ComponentActivity() {
                         }
 
                         else -> {
-                            // TAB 3: DOWNLOADS, VIDEO & SYSTEM TOOLS
+                            // TAB 3: ENGINE+ CORE, DOWNLOADS, VIDEO & SYSTEM TOOLS
+                            val dohDiag = DoHResolverEngine.snapshot()
+                            val docStartOk = EnginePlusStealthCore.isDocumentStartSupported()
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(CinemaColors.SurfaceHigh)
+                                    .padding(13.dp),
+                                verticalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Text(
+                                    text = "⚡ LÕI XBROWSER ENGINE+ v7.0",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "document_start: ${if (docStartOk) "✅ Hoạt động" else "Chế độ tương thích"} • ExoPlayer Media3: ✅ Sẵn sàng",
+                                    color = CinemaColors.TextPrimary,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                                Text(
+                                    text = "DoH (${dnsBoostProvider.label}): ${dohDiag.totalQueries} truy vấn • ${dohDiag.cacheHits} cache • ${dohDiag.dnsBlocked} chặn DNS",
+                                    color = CinemaColors.TextSecondary,
+                                    fontSize = 10.sp
+                                )
+                            }
+
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -7020,7 +7194,7 @@ class MainActivity : ComponentActivity() {
 
                 HorizontalDivider(color = CinemaColors.Border)
 
-                // Chrome-Style 2-Column Liquid Glass Tab Grid
+                // Material 3 Chrome-Style 2-Column Live-Thumbnail Tab Grid
                 val gridRows = ((visibleTabs.size + 1) / 2).coerceAtLeast(1)
                 LazyVerticalGrid(
                     columns = GridCells.Fixed(2),
@@ -7028,12 +7202,13 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((gridRows * 124).coerceIn(130, 380).dp)
+                        .height((gridRows * 164).coerceIn(170, 420).dp)
                 ) {
                     items(visibleTabs, key = { it.id }) { tab ->
                         val isSelected = tab.id == activeTabId
-                        val cardRadius = (CinemaColors.glassCornerDp - 4).coerceAtLeast(12).dp
+                        val cardRadius = (CinemaColors.glassCornerDp - 4).coerceAtLeast(14).dp
                         val grpColor = Color(tab.groupColor.colorHex)
+                        val thumb = TabThumbnailCache.get(tab.id)
                         val accent = when {
                             tab.groupColor != TabGroupColor.NONE -> grpColor
                             tab.isIncognito -> CinemaColors.Violet
@@ -7043,7 +7218,7 @@ class MainActivity : ComponentActivity() {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(118.dp)
+                                .height(156.dp)
                                 .clip(RoundedCornerShape(cardRadius))
                                 .background(CinemaColors.glassCardBrush(elevated = isSelected))
                                 .border(
@@ -7052,21 +7227,22 @@ class MainActivity : ComponentActivity() {
                                     RoundedCornerShape(cardRadius)
                                 )
                                 .clickable {
+                                    triggerHaptic()
                                     selectTabById(tab.id)
                                     onDismiss()
                                 }
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
                                     text = (if (tab.isFrozen) "❄️ " else "") + (if (tab.isIncognito) "🕵️ " else "") + tab.title.ifBlank { if (tab.isIncognito) "Ẩn danh" else "Tab Mới" },
                                     color = if (tab.isIncognito) CinemaColors.Violet else CinemaColors.TextPrimary,
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
@@ -7074,42 +7250,86 @@ class MainActivity : ComponentActivity() {
                                 )
                                 Box(
                                     modifier = Modifier
-                                        .size(22.dp)
+                                        .size(24.dp)
                                         .clip(CircleShape)
-                                        .background(CinemaColors.Crimson.copy(alpha = 0.18f))
+                                        .background(CinemaColors.Crimson.copy(alpha = 0.16f))
                                         .clickable { closeTab(tab.id) },
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Text("✕", color = CinemaColors.Crimson, fontSize = 10.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Row(
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = "${tab.groupColor.icon} ${tab.groupColor.label}",
-                                        color = grpColor,
-                                        fontSize = 9.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(grpColor.copy(alpha = 0.14f))
-                                            .clickable { tab.groupColor = tab.groupColor.next() }
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                            // Live Page Thumbnail Preview Area
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f)
+                                    .padding(horizontal = 6.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(CinemaColors.BgAmoled)
+                            ) {
+                                if (thumb != null && !tab.isHomePage && !tab.isIncognito) {
+                                    Image(
+                                        bitmap = thumb.asImageBitmap(),
+                                        contentDescription = tab.title,
+                                        contentScale = ContentScale.Crop,
+                                        modifier = Modifier.fillMaxSize()
                                     )
-                                    if (tab.hasVideo) {
-                                        Text("🎬 Video", color = CinemaColors.Emerald, fontSize = 9.sp, fontWeight = FontWeight.SemiBold)
+                                } else {
+                                    Box(
+                                        modifier = Modifier.fillMaxSize(),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = when {
+                                                tab.isIncognito -> "🕵️"
+                                                tab.isHomePage -> "G"
+                                                else -> "🌐"
+                                            },
+                                            color = if (tab.isIncognito) CinemaColors.Violet else CinemaColors.Cyan.copy(alpha = 0.65f),
+                                            fontSize = 24.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
                                     }
                                 }
+                                if (tab.hasVideo) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(4.dp)
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(Color(0xCC0A0E17))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    ) {
+                                        Text("🎬 Video", color = CinemaColors.Emerald, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
                                 Text(
-                                    text = if (tab.isHomePage) (if (tab.isIncognito) "Tab ẩn danh mới" else "Trang chủ Google")
+                                    text = if (tab.isHomePage) (if (tab.isIncognito) "Ẩn danh" else "Google")
                                     else AdBlockEngine.extractBaseDomain(tab.url).ifBlank { tab.url },
                                     color = CinemaColors.TextMuted,
-                                    fontSize = 11.sp,
+                                    fontSize = 10.sp,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = tab.groupColor.icon,
+                                    color = grpColor,
+                                    fontSize = 10.sp,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(grpColor.copy(alpha = 0.14f))
+                                        .clickable { tab.groupColor = tab.groupColor.next() }
+                                        .padding(horizontal = 5.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -7563,6 +7783,7 @@ class MainActivity : ComponentActivity() {
         onDismiss: () -> Unit,
         onPopoutIframe: () -> Unit,
         onLaunchCinema: (String) -> Unit,
+        onLaunchExoPlayer: (String) -> Unit,
         onCopyStream: (String) -> Unit,
         onDownloadStream: (String) -> Unit,
         onDownloadToVault: (String) -> Unit,
@@ -7841,14 +8062,30 @@ class MainActivity : ComponentActivity() {
                                         modifier = Modifier
                                             .weight(1f)
                                             .clip(RoundedCornerShape(9.dp))
-                                            .background(CinemaColors.Emerald.copy(alpha = 0.18f))
-                                            .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(9.dp))
-                                            .clickable { onLaunchCinema(stream.url) }
+                                            .background(CinemaColors.Cyan.copy(alpha = 0.18f))
+                                            .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(9.dp))
+                                            .clickable { onLaunchExoPlayer(stream.url) }
                                             .padding(vertical = 6.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "▶ Phát Cinema",
+                                            text = "⚡ ExoPlayer",
+                                            color = CinemaColors.Cyan,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(9.dp))
+                                            .background(CinemaColors.Emerald.copy(alpha = 0.18f))
+                                            .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(9.dp))
+                                            .clickable { onLaunchCinema(stream.url) }
+                                            .padding(horizontal = 9.dp, vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "▶ Web",
                                             color = CinemaColors.Emerald,
                                             fontSize = 11.sp,
                                             fontWeight = FontWeight.Bold

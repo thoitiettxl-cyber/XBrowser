@@ -22,7 +22,8 @@ data class InstalledChromeAddon(
     val isBuiltIn: Boolean,
     val matches: List<String>,
     val jsFiles: List<String>,
-    val cssFiles: List<String>
+    val cssFiles: List<String>,
+    val runAt: String = "document_end"
 )
 
 object ChromeAddonManager {
@@ -455,11 +456,15 @@ object ChromeAddonManager {
         val matches = LinkedHashSet<String>()
         val jsFiles = LinkedHashSet<String>()
         val cssFiles = LinkedHashSet<String>()
+        var runAt = "document_end"
 
         val contentScripts = manifest.optJSONArray("content_scripts")
         if (contentScripts != null) {
             for (i in 0 until contentScripts.length()) {
                 val csObj = contentScripts.optJSONObject(i) ?: continue
+                if (csObj.optString("run_at", "").equals("document_start", ignoreCase = true)) {
+                    runAt = "document_start"
+                }
                 csObj.optJSONArray("matches")?.let { mArr ->
                     for (j in 0 until mArr.length()) {
                         mArr.optString(j).takeIf { it.isNotBlank() }?.let { matches.add(it) }
@@ -506,7 +511,8 @@ object ChromeAddonManager {
             isBuiltIn = false,
             matches = matches.toList(),
             jsFiles = jsFiles.toList(),
-            cssFiles = cssFiles.toList()
+            cssFiles = cssFiles.toList(),
+            runAt = runAt
         )
         upsertUserAddon(context, addon)
         return addon
@@ -525,6 +531,7 @@ object ChromeAddonManager {
         val nameMatch = Regex("//\\s*@name\\s+(.+)").find(scriptText)?.groupValues?.getOrNull(1)?.trim()
         val versionMatch = Regex("//\\s*@version\\s+(.+)").find(scriptText)?.groupValues?.getOrNull(1)?.trim()
         val descMatch = Regex("//\\s*@description\\s+(.+)").find(scriptText)?.groupValues?.getOrNull(1)?.trim()
+        val runAt = parseUserScriptRunAt(scriptText)
 
         val matches = Regex("//\\s*@(?:match|include)\\s+(.+)")
             .findAll(scriptText)
@@ -533,7 +540,31 @@ object ChromeAddonManager {
             .toList()
             .ifEmpty { listOf("<all_urls>") }
 
+        // Download & locally cache @require dependencies (Engine+ Add-on v2)
+        val requireUrls = parseUserScriptRequires(scriptText)
+        val bundledJsFiles = mutableListOf<String>()
+        requireUrls.take(5).forEachIndexed { idx, reqUrl ->
+            runCatching {
+                val conn = (URL(reqUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8_000
+                    readTimeout = 10_000
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "XBrowser-EnginePlus/7.0")
+                }
+                if (conn.responseCode in 200..299) {
+                    val libText = conn.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+                    if (libText.isNotBlank() && libText.length <= 2 * 1024 * 1024) {
+                        val fileName = "require_$idx.js"
+                        File(addonDir, fileName).writeText(libText, Charsets.UTF_8)
+                        bundledJsFiles.add(fileName)
+                    }
+                }
+                conn.disconnect()
+            }
+        }
+
         File(addonDir, "userscript.js").writeText(scriptText, Charsets.UTF_8)
+        bundledJsFiles.add("userscript.js")
 
         val addon = InstalledChromeAddon(
             id = addonId,
@@ -543,8 +574,9 @@ object ChromeAddonManager {
             enabled = true,
             isBuiltIn = false,
             matches = matches,
-            jsFiles = listOf("userscript.js"),
-            cssFiles = emptyList()
+            jsFiles = bundledJsFiles,
+            cssFiles = emptyList(),
+            runAt = runAt
         )
         upsertUserAddon(context, addon)
         return addon
@@ -593,7 +625,8 @@ object ChromeAddonManager {
                             isBuiltIn = false,
                             matches = jsonArrayToList(obj.optJSONArray("matches")).ifEmpty { listOf("<all_urls>") },
                             jsFiles = jsonArrayToList(obj.optJSONArray("jsFiles")),
-                            cssFiles = jsonArrayToList(obj.optJSONArray("cssFiles"))
+                            cssFiles = jsonArrayToList(obj.optJSONArray("cssFiles")),
+                            runAt = obj.optString("runAt", "document_end")
                         )
                     )
                 }
@@ -613,6 +646,7 @@ object ChromeAddonManager {
                 put("matches", JSONArray(a.matches))
                 put("jsFiles", JSONArray(a.jsFiles))
                 put("cssFiles", JSONArray(a.cssFiles))
+                put("runAt", a.runAt)
             })
         }
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -628,6 +662,69 @@ object ChromeAddonManager {
                 arr.optString(i).takeIf { it.isNotBlank() }?.let { add(it) }
             }
         }
+    }
+
+    fun parseUserScriptRequires(scriptText: String): List<String> {
+        return Regex("//\\s*@require\\s+(https?://\\S+)")
+            .findAll(scriptText)
+            .map { it.groupValues[1].trim() }
+            .distinct()
+            .toList()
+    }
+
+    fun parseUserScriptRunAt(scriptText: String): String {
+        val raw = Regex("//\\s*@run-at\\s+(\\S+)").find(scriptText)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+        return if (raw.equals("document-start", ignoreCase = true) || raw.equals("document_start", ignoreCase = true)) {
+            "document_start"
+        } else {
+            "document_end"
+        }
+    }
+
+    /**
+     * Builds early JS payload for all enabled user addons marked runAt == "document_start".
+     * Executed BEFORE any webpage JS via WebViewCompat.addDocumentStartJavaScript.
+     */
+    fun buildDocumentStartAddonsPayload(context: Context): String {
+        val startAddons = listAddons(context).filter { !it.isBuiltIn && it.enabled && it.runAt == "document_start" }
+        if (startAddons.isEmpty()) return ""
+        val rootDir = addonsRootDir(context)
+        val sb = StringBuilder()
+        startAddons.forEach { addon ->
+            val addonDir = File(rootDir, addon.id)
+            val patternsJson = JSONArray(addon.matches).toString()
+            val codeSb = StringBuilder()
+            addon.jsFiles.forEach { relJs ->
+                val f = File(addonDir, relJs)
+                if (f.isFile) {
+                    val jsContent = runCatching { f.readText(Charsets.UTF_8) }.getOrNull().orEmpty()
+                    if (jsContent.isNotBlank()) codeSb.append(jsContent).append("\n")
+                }
+            }
+            if (codeSb.isNotEmpty()) {
+                val guardFlag = "__xb_ds_${addon.id}".replace(Regex("[^a-zA-Z0-9_]"), "_")
+                sb.append(
+                    """
+                    try {
+                        var __pats = $patternsJson;
+                        var __href = String(location.href || '');
+                        var __ok = __pats.some(function(p) {
+                            if (p === '<all_urls>' || p === '*' || p === '*://*/*') return true;
+                            var rx = '^' + p.replace(/[.+?^{}${'$'}( )|[\\]\\\\]/g, '\\\\${'$'}&').replace(/\\*/g, '.*') + '${'$'}';
+                            try { return new RegExp(rx, 'i').test(__href); } catch (e) { return false; }
+                        });
+                        if (__ok && !window['$guardFlag']) {
+                            window['$guardFlag'] = true;
+                            (function() {
+                                $codeSb
+                            })();
+                        }
+                    } catch (e) {}
+                    """.trimIndent()
+                ).append("\n")
+            }
+        }
+        return sb.toString()
     }
 
     private fun matchesPageUrl(pageUrl: String, patterns: List<String>): Boolean {
@@ -784,11 +881,25 @@ object ChromeAddonManager {
                         };
                     }
                     if (!window.GM_info) {
-                        window.GM_info = { scriptHandler: 'XBrowser Chrome Runtime', version: '4.4.0' };
+                        window.GM_info = { scriptHandler: 'XBrowser Engine+ Runtime', version: '7.0.0' };
                     }
                     if (!window.GM_xmlhttpRequest) {
                         window.GM_xmlhttpRequest = function(details) {
-                            if (!details || !details.url) return;
+                            if (!details || !details.url) return { abort: function() {} };
+                            if (window.AndroidVideoBridge && window.AndroidVideoBridge.gmXhr) {
+                                window.__xbGmXhrCbs = window.__xbGmXhrCbs || {};
+                                window.__xbGmXhrSeq = window.__xbGmXhrSeq || 1;
+                                var id = 'xhr_' + (window.__xbGmXhrSeq++);
+                                window.__xbGmXhrCbs[id] = details;
+                                window.AndroidVideoBridge.gmXhr(
+                                    id,
+                                    String(details.method || 'GET'),
+                                    String(details.url),
+                                    JSON.stringify(details.headers || {}),
+                                    details.data != null ? String(details.data) : ''
+                                );
+                                return { abort: function() { delete window.__xbGmXhrCbs[id]; } };
+                            }
                             fetch(details.url, {
                                 method: details.method || 'GET',
                                 headers: details.headers || {},
@@ -802,6 +913,7 @@ object ChromeAddonManager {
                             }).catch(function(err) {
                                 if (typeof details.onerror === 'function') details.onerror(err);
                             });
+                            return { abort: function() {} };
                         };
                     }
                     window.unsafeWindow = window;
