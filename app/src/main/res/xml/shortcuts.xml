@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="sc_incognito"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_incognito">
+        <intent
+            android:action="com.xbrowser.turbo.ACTION_SHORTCUT_INCOGNITO"
+            android:targetPackage="com.xbrowser.turbo"
+            android:targetClass="com.xbrowser.turbo.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="sc_qr"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_qr">
+        <intent
+            android:action="com.xbrowser.turbo.ACTION_SHORTCUT_QR"
+            android:targetPackage="com.xbrowser.turbo"
+            android:targetClass="com.xbrowser.turbo.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="sc_voice"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_voice">
+        <intent
+            android:action="com.xbrowser.turbo.ACTION_SHORTCUT_VOICE"
+            android:targetPackage="com.xbrowser.turbo"
+            android:targetClass="com.xbrowser.turbo.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="sc_vault"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher_round"
+        android:shortcutShortLabel="@string/shortcut_vault">
+        <intent
+            android:action="com.xbrowser.turbo.ACTION_SHORTCUT_VAULT"
+            android:targetPackage="com.xbrowser.turbo"
+            android:targetClass="com.xbrowser.turbo.MainActivity" />
+    </shortcut>
+</shortcuts>

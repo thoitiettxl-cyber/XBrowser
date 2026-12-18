@@ -1,8 +1,22 @@
-# XBrowser Turbo v5.1.0 Flagship
+# XBrowser Turbo v6.0.0 Commercial Edition
 
-Trình duyệt web Android cao cấp toàn diện (Kotlin + Jetpack Compose) — bổ sung **Bộ Nhận Dạng & Tự Sửa Link Sai / Link Lách Luật (`SmartLinkRepairEngine`)** cùng trọn bộ 12 nâng cấp Flagship: **Khóa Vân Tay / Khuôn Mặt**, **Mã hóa Kho Ẩn AES-256-GCM**, **Quyền riêng từng website**, **Nhóm Tab theo màu & Vuốt thanh địa chỉ chuyển Tab**, **Đọc báo bằng giọng nói TTS**, **Chụp ảnh cuộn toàn trang dài**, **Đóng băng Tab nền tiết kiệm RAM**, **Hàng đợi tải nền Pause/Resume (Foreground Service)**, **Video Nổi thu nhỏ trong App**, **Phụ đề song ngữ AI Việt-Anh**, **Menu AI nổi khi bôi đen chữ**, **Quét mã QR / Mã vạch tích hợp**, **Kho Ẩn đa định dạng (PDF/Ảnh/File/Video)**, **Gọi nhanh AI Gemini**, **Đồng bộ Tài khoản Google**, **Add-on Google Chrome**, **Trang Máy Tính PC**, **Bộ gõ Tiếng Việt Telex/VNI**, **Đo tốc độ mạng** và **Giao diện Kính Lỏng kiểu Chrome**.
+Trình duyệt web Android **bản thương mại hoàn chỉnh** (Kotlin + Jetpack Compose + R8 Release tối ưu) — tích hợp trọn bộ 11 nâng cấp thương mại v6.0 (**Build Release ký số tối ưu R8**, **Crash Guard & Quản lý Cache**, **Màn hình chào mừng 3 bước**, **Kéo tải lại Pull-to-Refresh & Rung xúc giác 120Hz**, **Trung tâm Quyền riêng tư**, **Bộ lọc chặn QC động ABPVN + AdList**, **Chống Lừa Đảo & SSL Guard**, **Clean URL chống theo dõi**, **Két Mật Khẩu mã hóa AES-256 & Tự động điền**, **Phím tắt giữ lâu Icon App**, **Widget Thanh Tìm Kiếm Kính Lỏng ngoài màn hình chính**) cùng **Tự Sửa Link Lách Luật**, **12 nâng cấp Flagship v5.0**, **Kho Ẩn đa định dạng**, **Gọi AI Gemini** và **Đồng bộ Tài khoản Google**.
 
-## Nâng cấp mới trong v5.1.0
+## 11 Nâng cấp Bản Thương Mại v6.0.0
+
+1. **🏗️ Build Release tối ưu R8 & ProGuard hoàn chỉnh**: Nén mã nguồn + tài nguyên gọn nhẹ, khởi động nhanh, bảo toàn đầy đủ `@JavascriptInterface`, `ZXing`, `FileProvider`, `BackgroundDownloadService`, `AppWidgetProvider`.
+2. **🩺 Crash Guard & Quản Lý Bộ Nhớ (`Storage & Cache Manager`)**: Tự bắt sự cố an toàn, hiển thị dung lượng WebView Cache / Kho Ẩn / Add-on và nút **Dọn Cache 1 chạm** giữ nguyên đăng nhập.
+3. **✨ Màn Hình Chào Mừng 3 Bước (First-Run Onboarding)**: Chỉ hiện lần đầu cài đặt để chọn chủ đề Kính Lỏng, lá chắn bảo mật và đặt trình duyệt mặc định.
+4. **📳 Kéo Xuống Tải Lại (Pull-to-Refresh) & Rung Xúc Giác (Haptic Feedback)**: Trải nghiệm mượt 120Hz tinh tế chuẩn thương mại.
+5. **📊 Trung Tâm Quyền Riêng Tư (`Privacy Dashboard`)**: Thống kê trực tiếp số QC chặn, Popup khóa, Tracker URL xóa, Link lách luật sửa, Cảnh báo lừa đảo & dung lượng Data (MB) tiết kiệm.
+6. **🌐 Cập Nhật Bộ Lọc Chặn QC Động (`ABPVN` + `AdList`)**: Tải & lưu offline danh sách tên miền chặn QC Việt Nam và quốc tế trực tiếp ngay trong app.
+7. **🚨 Lá Chắn Chống Lừa Đảo & Chứng Chỉ SSL (`Anti-Phishing & SSL Guard`)**: Cảnh báo tên miền giả mạo ngân hàng/ví điện tử, tấn công Punycode (`xn--`), đăng nhập qua IP lạ và lỗi SSL.
+8. **🧹 Làm Sạch Link Chống Theo Dõi (`Clean URL Engine`)**: Tự cắt `fbclid`, `gclid`, `utm_*`, `si`, `igshid` khi mở và chia sẻ liên kết.
+9. **🔑 Két Mật Khẩu Cục Bộ Mã Hóa `AES-256-GCM` & Tự Động Điền**: Lưu mật khẩu mã hóa bằng `AndroidKeyStore`, mở khóa bằng Vân tay, tạo mật khẩu mạnh 16 ký tự & tự điền 1 chạm.
+10. **⚡ Phím Tắt Màn Hình Chính Android (`App Shortcuts`)**: Giữ lâu icon XBrowser mở ngay `Tab Ẩn Danh`, `Quét QR`, `Tìm Giọng Nói`, `Kho Ẩn`.
+11. **💎 Widget Thanh Tìm Kiếm Kính Lỏng (`Home Screen Widget`)**: Đưa thanh tìm kiếm Google + Mic + Quét QR + AI Gemini ra thẳng màn hình chính điện thoại.
+
+## Nâng cấp v5.1.0 & Flagship v5.0
 
 - **🔗 Tự Động Nhận Dạng & Chỉnh Sửa Link Sai / Link Lách Luật (`SmartLinkRepairEngine`)**: Tự động phát hiện, bóc tách và sửa chuẩn xác link bị lách kiểm duyệt trên Facebook/TikTok/Zalo/Telegram/diễn đàn — xử lý dấu ngoặc `[.]`/`(.)`/`[dot]`/`[chấm]`, chữ `"chấm com"`/`"cham vn"`, dấu phẩy `,com`, ký tự ẩn zero-width/Cyrillic/Fullwidth (`。`/`／`), giao thức sai `hxxps://`/`htps://`/`ttps://`/`https;//`/`h t t p s : / /`, khoảng trắng chèn giữa tên miền (`youtube . com / watch`), link mã hóa **Base64 (`aHR0cHM6Ly...`)**, URL-encoded (`https%3A%2F%2F...`) và gỡ link bọc chuyển tiếp (`l.facebook.com`, `google.com/url`, `youtube.com/redirect`). Hoạt động tự động trên **Thanh địa chỉ**, **Chia sẻ từ app khác (`ACTION_SEND`)**, **Menu bôi đen chữ (`🔗 Mở link đã sửa`)**, **Quét mã QR** và nút 1 chạm **`🔗 Sửa link Clipboard`**.
 

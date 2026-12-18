@@ -245,6 +245,11 @@ object AdBlockEngine {
         val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
         val host = uri.host?.lowercase() ?: return false
 
+        // O(labels) host suffix match against Dynamic Community Filter Lists (ABPVN + AdList)
+        if (DynamicAdFilterManager.isBlockedHost(host)) {
+            return true
+        }
+
         // O(labels) host suffix match against AD_DOMAINS
         var currentHost = host
         while (currentHost.isNotEmpty()) {

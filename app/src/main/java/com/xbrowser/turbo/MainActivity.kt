@@ -39,7 +39,10 @@ import android.speech.SpeechRecognizer
 import android.util.Base64
 import android.util.Rational
 import android.view.GestureDetector
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
+import android.net.http.SslError
+import android.webkit.SslErrorHandler
 import android.view.ScaleGestureDetector
 import android.view.View
 import android.view.ViewConfiguration
@@ -81,6 +84,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -542,6 +546,22 @@ class MainActivity : ComponentActivity() {
     private var tabFreezerEnabled by mutableStateOf(true)
     private var bilingualSubtitlesEnabled by mutableStateOf(false)
     private var smartLinkRepairEnabled by mutableStateOf(true)
+    private var cleanUrlEnabled by mutableStateOf(true)
+    private var antiPhishingEnabled by mutableStateOf(true)
+    private var hapticsEnabled by mutableStateOf(true)
+
+    private var showOnboarding by mutableStateOf(false)
+    private var showPrivacyDashboard by mutableStateOf(false)
+    private var privacyStats by mutableStateOf(PrivacyStatsSnapshot())
+    private var storageSnapshot by mutableStateOf(StorageUsageSnapshot())
+    private var dynamicFilterCount by mutableIntStateOf(0)
+    private var isUpdatingDynamicFilters by mutableStateOf(false)
+    private var showPasswordVault by mutableStateOf(false)
+    private var passwordVaultUnlocked by mutableStateOf(false)
+    private val savedCredentials = mutableStateListOf<SavedCredential>()
+    private var pendingPhishingAlert by mutableStateOf<PhishingAlert?>(null)
+    private var pendingPhishingUrl by mutableStateOf<String?>(null)
+    private var pendingSslErrorHandler: SslErrorHandler? = null
 
     private var showSiteSettingsSheet by mutableStateOf(false)
     private var showDownloadQueueSheet by mutableStateOf(false)
@@ -624,6 +644,7 @@ class MainActivity : ComponentActivity() {
     private val audioBoostSteps = listOf(100, 150, 200, 300)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashGuardManager.install(this)
         WebView.enableSlowWholeDocumentDraw()
         super.onCreate(savedInstanceState)
 
@@ -649,6 +670,13 @@ class MainActivity : ComponentActivity() {
         updateRepoInput = AppUpdater.repo(this)
         refreshVaultItems()
         vaultAes256Enabled = VaultCryptoEngine.isVaultEncryptionEnabled(this)
+        privacyStats = PrivacyStatsManager.load(this)
+        showOnboarding = !getSharedPreferences("xb_ui_prefs", Context.MODE_PRIVATE)
+            .getBoolean("onboarding_done_v6", false)
+        lifecycleScope.launch(Dispatchers.IO) {
+            val loaded = DynamicAdFilterManager.loadCachedFromDisk(this@MainActivity)
+            runOnUiThread { dynamicFilterCount = loaded }
+        }
         readAloudEngine = ReadAloudEngine(this) { st ->
             runOnUiThread { readAloudState = st }
         }
@@ -743,6 +771,7 @@ class MainActivity : ComponentActivity() {
         if (biometricIncognitoLockEnabled && tabs.any { it.isIncognito }) {
             incognitoLocked = true
         }
+        passwordVaultUnlocked = false
     }
 
     override fun onResume() {
@@ -890,6 +919,32 @@ class MainActivity : ComponentActivity() {
         val action = incoming.action ?: return
         var targetToOpen: String? = null
         when (action) {
+            XBrowserSearchWidgetProvider.ACTION_SHORTCUT_INCOGNITO -> {
+                createNewTab(incognito = true)
+                showTransientStatus("🕵️ Đã mở Tab Ẩn Danh Mới")
+                return
+            }
+            XBrowserSearchWidgetProvider.ACTION_SHORTCUT_QR -> {
+                openQrScannerWithPermission()
+                return
+            }
+            XBrowserSearchWidgetProvider.ACTION_SHORTCUT_VOICE -> {
+                startVoiceSearch()
+                return
+            }
+            XBrowserSearchWidgetProvider.ACTION_SHORTCUT_VAULT -> {
+                openVaultOverlay()
+                return
+            }
+            XBrowserSearchWidgetProvider.ACTION_WIDGET_GEMINI -> {
+                openGeminiAssistant()
+                return
+            }
+            XBrowserSearchWidgetProvider.ACTION_WIDGET_SEARCH -> {
+                val cur = tabs.firstOrNull { it.id == activeTabId }
+                if (cur != null && !cur.isHomePage) createNewTab(incognito = false)
+                return
+            }
             Intent.ACTION_VIEW -> {
                 val dataStr = incoming.dataString?.trim()
                 if (!dataStr.isNullOrBlank() &&
@@ -966,10 +1021,18 @@ class MainActivity : ComponentActivity() {
 
     private fun sharePage(title: String, url: String) {
         if (url.isBlank()) return
+        val cleanUrl = if (cleanUrlEnabled) {
+            val r = CleanUrlEngine.clean(url)
+            if (r.strippedCount > 0) {
+                PrivacyStatsManager.increment(this, trackers = r.strippedCount.toLong())
+                privacyStats = PrivacyStatsManager.load(this)
+            }
+            r.cleanedUrl
+        } else url
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
             putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "XBrowser Turbo" })
-            putExtra(Intent.EXTRA_TEXT, url)
+            putExtra(Intent.EXTRA_TEXT, cleanUrl)
         }
         runCatching {
             startActivity(Intent.createChooser(sendIntent, "Chia sẻ liên kết"))
@@ -1032,8 +1095,75 @@ class MainActivity : ComponentActivity() {
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, rule?.cookiesEnabled ?: true)
     }
 
+    private fun triggerHaptic() {
+        if (!hapticsEnabled) return
+        runCatching {
+            window.decorView.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        }
+    }
+
+    private fun openPrivacyDashboard() {
+        privacyStats = PrivacyStatsManager.load(this)
+        storageSnapshot = StorageManagerHelper.inspect(this)
+        dynamicFilterCount = DynamicAdFilterManager.domainCount()
+        showShieldSheet = false
+        showPrivacyDashboard = true
+    }
+
+    private fun refreshDynamicAdFilters() {
+        if (isUpdatingDynamicFilters) return
+        isUpdatingDynamicFilters = true
+        showTransientStatus("🔄 Đang tải bộ lọc chặn QC ABPVN & EasyList...")
+        lifecycleScope.launch {
+            runCatching {
+                DynamicAdFilterManager.refreshFromCloud(this@MainActivity)
+            }.onSuccess { count ->
+                isUpdatingDynamicFilters = false
+                dynamicFilterCount = count
+                storageSnapshot = StorageManagerHelper.inspect(this@MainActivity)
+                showTransientStatus("✅ Đã cập nhật $count tên miền chặn quảng cáo!")
+            }.onFailure { err ->
+                isUpdatingDynamicFilters = false
+                showTransientStatus("⚠️ Cập nhật bộ lọc thất bại: ${err.message ?: "Lỗi mạng"}")
+            }
+        }
+    }
+
+    private fun openPasswordVaultOverlay() {
+        savedCredentials.clear()
+        savedCredentials.addAll(PasswordVaultManager.listCredentials(this))
+        showShieldSheet = false
+        val needLock = biometricVaultEnabled || PrivateVaultManager.getVaultPin(this).isNotEmpty()
+        if (!needLock) {
+            passwordVaultUnlocked = true
+            showPasswordVault = true
+            return
+        }
+        passwordVaultUnlocked = false
+        showPasswordVault = true
+        unlockPasswordVaultWithBiometrics()
+    }
+
+    private fun unlockPasswordVaultWithBiometrics() {
+        if (BiometricAuthHelper.isBiometricAvailable(this)) {
+            BiometricAuthHelper.authenticate(
+                activity = this,
+                title = "Mở Két Mật Khẩu AES-256",
+                subtitle = "Xác thực vân tay hoặc khuôn mặt để xem & điền mật khẩu",
+                onSuccess = {
+                    triggerHaptic()
+                    passwordVaultUnlocked = true
+                },
+                onError = { msg -> showTransientStatus("⚠️ $msg") }
+            )
+        } else {
+            passwordVaultUnlocked = true
+        }
+    }
+
     private fun switchTabRelative(delta: Int) {
         if (tabs.size <= 1) return
+        triggerHaptic()
         val idx = tabs.indexOfFirst { it.id == activeTabId }.coerceAtLeast(0)
         val nextIdx = (idx + delta + tabs.size) % tabs.size
         selectTabById(tabs[nextIdx].id)
@@ -1837,7 +1967,17 @@ class MainActivity : ComponentActivity() {
                     finalUrl = "https://" + finalUrl.substring(7)
                 }
                 if (repaired.wasRepaired) {
+                    PrivacyStatsManager.increment(this, linksRepaired = 1L)
+                    privacyStats = PrivacyStatsManager.load(this)
                     showTransientStatus("🔗 ${repaired.reason} → ${finalUrl.take(48)}")
+                }
+                if (cleanUrlEnabled) {
+                    val cleaned = CleanUrlEngine.clean(finalUrl)
+                    if (cleaned.strippedCount > 0) {
+                        PrivacyStatsManager.increment(this, trackers = cleaned.strippedCount.toLong())
+                        privacyStats = PrivacyStatsManager.load(this)
+                    }
+                    finalUrl = cleaned.cleanedUrl
                 }
                 return finalUrl
             }
@@ -1870,6 +2010,17 @@ class MainActivity : ComponentActivity() {
     private fun loadInputInTab(tab: BrowserTab, rawInput: String) {
         val targetUrl = normalizeInputToUrl(rawInput)
         if (targetUrl.isEmpty()) return
+        if (antiPhishingEnabled) {
+            val alert = AntiPhishingEngine.inspectUrl(targetUrl)
+            if (alert != null) {
+                PrivacyStatsManager.increment(this, phishing = 1L)
+                privacyStats = PrivacyStatsManager.load(this)
+                pendingPhishingAlert = alert
+                pendingPhishingUrl = targetUrl
+                pendingSslErrorHandler = null
+                return
+            }
+        }
         tab.url = targetUrl
         val wv = ensureWebView(tab)
         applySiteRuleToWebView(tab, targetUrl)
@@ -2154,18 +2305,27 @@ class MainActivity : ComponentActivity() {
                 ): WebResourceResponse? {
                     val reqUrl = request?.url?.toString() ?: return null
                     if (youtubeAdBlockEnabled && AdBlockEngine.isYouTubeAdRequest(reqUrl)) {
-                        view?.post { blockedAdsCount++ }
+                        view?.post {
+                            blockedAdsCount++
+                            PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
+                        }
                         return AdBlockEngine.createEmptyResponse()
                     }
                     if (isAdBlockEffectiveForUrl(tab.url)) {
                         if (AdBlockEngine.isVastOrPrerollRequest(reqUrl)) {
-                            view?.post { blockedAdsCount++ }
+                            view?.post {
+                                blockedAdsCount++
+                                PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
+                            }
                             return AdBlockEngine.createEmptyVastResponse()
                         }
                         if (AdBlockEngine.isAdOrTracker(reqUrl) ||
                             AdBlockEngine.isCrossDomainCamOrAdWidget(reqUrl, tab.url)
                         ) {
-                            view?.post { blockedAdsCount++ }
+                            view?.post {
+                                blockedAdsCount++
+                                PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
+                            }
                             return AdBlockEngine.createEmptyResponse()
                         }
                     }
@@ -2248,6 +2408,31 @@ class MainActivity : ComponentActivity() {
                         return true
                     }
                     return false
+                }
+
+                override fun onReceivedSslError(
+                    view: WebView?,
+                    handler: SslErrorHandler?,
+                    error: SslError?
+                ) {
+                    if (!antiPhishingEnabled || handler == null) {
+                        handler?.cancel()
+                        return
+                    }
+                    val badUrl = error?.url ?: tab.url
+                    val badHost = SiteSettingsManager.normalizeHost(badUrl).ifBlank { badUrl }
+                    runOnUiThread {
+                        PrivacyStatsManager.increment(this@MainActivity, phishing = 1L)
+                        privacyStats = PrivacyStatsManager.load(this@MainActivity)
+                        pendingSslErrorHandler?.cancel()
+                        pendingSslErrorHandler = handler
+                        pendingPhishingUrl = null
+                        pendingPhishingAlert = PhishingAlert(
+                            url = badUrl,
+                            host = badHost,
+                            reason = "Chứng chỉ bảo mật SSL của trang này không hợp lệ hoặc đã hết hạn — kết nối có thể bị nghe lén!"
+                        )
+                    }
                 }
 
                 override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
@@ -2969,6 +3154,9 @@ class MainActivity : ComponentActivity() {
         tabFreezerEnabled = prefs.getBoolean("tab_freezer", true)
         bilingualSubtitlesEnabled = prefs.getBoolean("bilingual_sub", false)
         smartLinkRepairEnabled = prefs.getBoolean("smart_link_repair", true)
+        cleanUrlEnabled = prefs.getBoolean("clean_url", true)
+        antiPhishingEnabled = prefs.getBoolean("anti_phishing", true)
+        hapticsEnabled = prefs.getBoolean("haptics_on", true)
     }
 
     private fun saveCommercialUiPrefs() {
@@ -2998,6 +3186,9 @@ class MainActivity : ComponentActivity() {
             .putBoolean("tab_freezer", tabFreezerEnabled)
             .putBoolean("bilingual_sub", bilingualSubtitlesEnabled)
             .putBoolean("smart_link_repair", smartLinkRepairEnabled)
+            .putBoolean("clean_url", cleanUrlEnabled)
+            .putBoolean("anti_phishing", antiPhishingEnabled)
+            .putBoolean("haptics_on", hapticsEnabled)
             .apply()
     }
 
@@ -3413,6 +3604,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 showFindBar -> closeFindInPage()
+                pendingPhishingAlert != null -> {
+                    pendingSslErrorHandler?.cancel()
+                    pendingSslErrorHandler = null
+                    pendingPhishingAlert = null
+                    pendingPhishingUrl = null
+                }
+                showPasswordVault -> showPasswordVault = false
+                showPrivacyDashboard -> showPrivacyDashboard = false
                 showQrScannerSheet -> showQrScannerSheet = false
                 showDownloadQueueSheet -> showDownloadQueueSheet = false
                 showSiteSettingsSheet -> showSiteSettingsSheet = false
@@ -3713,6 +3912,7 @@ class MainActivity : ComponentActivity() {
                     )
                 }
 
+                var pullAccum by androidx.compose.runtime.remember { mutableFloatStateOf(0f) }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -3720,6 +3920,53 @@ class MainActivity : ComponentActivity() {
                 ) {
                     // Always keep WebView host mounted so tab switches never reload video
                     WebViewContainer(modifier = Modifier.fillMaxSize())
+
+                    // Subtle Pull-to-Refresh top edge strip (when scrolled to top)
+                    if (!activeTab.isHomePage) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .fillMaxWidth()
+                                .height(22.dp)
+                                .pointerInput(activeTab.id) {
+                                    detectVerticalDragGestures(
+                                        onDragStart = { pullAccum = 0f },
+                                        onVerticalDrag = { _, dragY ->
+                                            if (dragY > 0f && (activeTab.webView?.scrollY ?: 0) == 0) {
+                                                pullAccum = (pullAccum + dragY).coerceAtMost(140f)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            if (pullAccum >= 80f) {
+                                                triggerHaptic()
+                                                activeTab.webView?.reload()
+                                                showTransientStatus("↻ Đang tải lại trang...")
+                                            }
+                                            pullAccum = 0f
+                                        },
+                                        onDragCancel = { pullAccum = 0f }
+                                    )
+                                }
+                        )
+                        if (pullAccum > 24f) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(CinemaColors.glassCardBrush(elevated = true))
+                                    .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(99.dp))
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = if (pullAccum >= 80f) "↻ Thả tay để tải lại" else "↓ Kéo để tải lại",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
 
                     if (activeTab.isHomePage) {
                         IncognitoHomeDashboard(
@@ -4076,6 +4323,148 @@ class MainActivity : ComponentActivity() {
                     onResume = { id -> DownloadQueueManager.resumeTask(this@MainActivity, id) },
                     onCancel = { id -> DownloadQueueManager.cancelAndRemove(this@MainActivity, id) },
                     onDismiss = { showDownloadQueueSheet = false }
+                )
+            }
+
+            // #2 #5 #6 Commercial Privacy, Dynamic Filter & Cache Dashboard Overlay
+            AnimatedVisibility(
+                visible = showPrivacyDashboard,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                PrivacyDashboardOverlay(
+                    stats = privacyStats,
+                    storage = storageSnapshot,
+                    dynamicDomainCount = dynamicFilterCount,
+                    dynamicLastUpdateMs = DynamicAdFilterManager.lastUpdatedMs(this@MainActivity),
+                    isUpdatingFilters = isUpdatingDynamicFilters,
+                    lastCrashLog = CrashGuardManager.readLastCrashSummary(this@MainActivity),
+                    onUpdateDynamicFilters = { refreshDynamicAdFilters() },
+                    onClearWebCache = {
+                        triggerHaptic()
+                        val freed = StorageManagerHelper.clearCacheKeepLoginAndVault(this@MainActivity)
+                        storageSnapshot = StorageManagerHelper.inspect(this@MainActivity)
+                        showTransientStatus("🧹 Đã dọn ${formatByteSize(freed)} Cache (giữ nguyên đăng nhập & Kho Ẩn)")
+                    },
+                    onResetStats = {
+                        PrivacyStatsManager.reset(this@MainActivity)
+                        privacyStats = PrivacyStatsManager.load(this@MainActivity)
+                        showTransientStatus("↺ Đã đặt lại số liệu thống kê")
+                    },
+                    onClearCrashLog = {
+                        CrashGuardManager.clearCrashLog(this@MainActivity)
+                        showPrivacyDashboard = false
+                        showPrivacyDashboard = true
+                    },
+                    onDismiss = { showPrivacyDashboard = false }
+                )
+            }
+
+            // #9 AES-256 Encrypted Password Vault & Autofill Overlay
+            AnimatedVisibility(
+                visible = showPasswordVault,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                PasswordVaultOverlay(
+                    currentHost = if (activeTab.isHomePage) "" else SiteSettingsManager.normalizeHost(activeTab.url),
+                    credentials = savedCredentials,
+                    unlocked = passwordVaultUnlocked,
+                    onRequestUnlock = { unlockPasswordVaultWithBiometrics() },
+                    onAddCredential = { host, user, pass ->
+                        PasswordVaultManager.upsertCredential(this@MainActivity, host, user, pass)
+                        savedCredentials.clear()
+                        savedCredentials.addAll(PasswordVaultManager.listCredentials(this@MainActivity))
+                        triggerHaptic()
+                        showTransientStatus("💾 Đã lưu mật khẩu mã hóa AES-256 cho $host")
+                    },
+                    onAutofill = { cred ->
+                        showPasswordVault = false
+                        if (!activeTab.isHomePage) {
+                            activeTab.webView?.evaluateJavascript(
+                                PasswordVaultManager.buildAutofillJs(cred.username, cred.password),
+                                null
+                            )
+                            triggerHaptic()
+                            showTransientStatus("⚡ Đã tự động điền tài khoản ${cred.username}")
+                        } else {
+                            copyTextToClipboard(cred.password)
+                        }
+                    },
+                    onCopyPassword = { pass ->
+                        copyTextToClipboard(pass)
+                    },
+                    onDelete = { id ->
+                        PasswordVaultManager.deleteCredential(this@MainActivity, id)
+                        savedCredentials.clear()
+                        savedCredentials.addAll(PasswordVaultManager.listCredentials(this@MainActivity))
+                    },
+                    onDismiss = { showPasswordVault = false }
+                )
+            }
+
+            // #7 Anti-Phishing & SSL Warning Overlay
+            val phishingAlert = pendingPhishingAlert
+            if (phishingAlert != null) {
+                PhishingWarningOverlay(
+                    alert = phishingAlert,
+                    onGoBackSafe = {
+                        pendingSslErrorHandler?.cancel()
+                        pendingSslErrorHandler = null
+                        pendingPhishingAlert = null
+                        pendingPhishingUrl = null
+                        showTransientStatus("🛡 Đã chặn truy cập trang nguy hiểm")
+                    },
+                    onProceedAnyway = {
+                        AntiPhishingEngine.allowHostForSession(phishingAlert.host)
+                        val sslH = pendingSslErrorHandler
+                        val targetU = pendingPhishingUrl
+                        pendingSslErrorHandler = null
+                        pendingPhishingAlert = null
+                        pendingPhishingUrl = null
+                        if (sslH != null) {
+                            sslH.proceed()
+                        } else if (!targetU.isNullOrBlank()) {
+                            loadInputInTab(activeTab, targetU)
+                        }
+                    }
+                )
+            }
+
+            // #3 First-Run Commercial 3-Step Onboarding Wizard
+            AnimatedVisibility(
+                visible = showOnboarding,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                CommercialOnboardingOverlay(
+                    currentPreset = appThemePreset,
+                    youtubeAdBlock = youtubeAdBlockEnabled,
+                    smartLinkRepair = smartLinkRepairEnabled,
+                    cleanUrlEnabled = cleanUrlEnabled,
+                    isDefaultBrowser = isDefaultBrowserState,
+                    onSelectTheme = { preset -> applyThemePreset(preset) },
+                    onToggleYoutubeAdBlock = {
+                        youtubeAdBlockEnabled = it
+                        saveCommercialUiPrefs()
+                    },
+                    onToggleSmartLinkRepair = {
+                        smartLinkRepairEnabled = it
+                        saveCommercialUiPrefs()
+                    },
+                    onToggleCleanUrl = {
+                        cleanUrlEnabled = it
+                        saveCommercialUiPrefs()
+                    },
+                    onRequestDefaultBrowser = { requestDefaultBrowserRole() },
+                    onFinish = {
+                        showOnboarding = false
+                        getSharedPreferences("xb_ui_prefs", Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean("onboarding_done_v6", true)
+                            .apply()
+                        triggerHaptic()
+                    }
                 )
             }
 
@@ -5091,13 +5480,13 @@ class MainActivity : ComponentActivity() {
                             .clip(RoundedCornerShape(18.dp))
                             .background(CinemaColors.glassCardBrush(false))
                             .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(18.dp))
-                            .clickable { showShieldSheet = true }
+                            .clickable { openPrivacyDashboard() }
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = if (activeTab.isIncognito) "🕵️ Ẩn danh" else "🛡 ${blockedAdsCount + blockedPopupsCount} chặn",
+                            text = if (activeTab.isIncognito) "🕵️ Ẩn danh" else "🛡 ${privacyStats.adsBlocked + blockedAdsCount} chặn",
                             color = if (activeTab.isIncognito) CinemaColors.Violet else CinemaColors.Emerald,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold
@@ -5789,6 +6178,12 @@ class MainActivity : ComponentActivity() {
                             onDismiss()
                             repairAndOpenClipboardLink()
                         },
+                        "📊 Quyền riêng tư" to {
+                            openPrivacyDashboard()
+                        },
+                        "🔑 Két mật khẩu" to {
+                            openPasswordVaultOverlay()
+                        },
                         "🔊 Đọc báo TTS" to {
                             onDismiss()
                             startReadAloudActivePage()
@@ -6357,6 +6752,66 @@ class MainActivity : ComponentActivity() {
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold
                     )
+                }
+
+                // Commercial Privacy Dashboard & Encrypted Password Vault Quick Cards
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CinemaColors.Emerald.copy(alpha = 0.14f))
+                            .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .clickable { openPrivacyDashboard() }
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text("📊 Quyền Riêng Tư & Cache", color = CinemaColors.Emerald, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("ABPVN ($dynamicFilterCount miền) • Dọn Cache", color = CinemaColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(CinemaColors.Gold.copy(alpha = 0.14f))
+                            .border(1.dp, CinemaColors.Gold.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
+                            .clickable { openPasswordVaultOverlay() }
+                            .padding(11.dp),
+                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Text("🔑 Két Mật Khẩu AES", color = CinemaColors.Gold, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Tự điền 1 chạm • Tạo MK mạnh", color = CinemaColors.TextSecondary, fontSize = 10.sp, maxLines = 1)
+                    }
+                }
+
+                ShieldToggleRow(
+                    title = "🚨 Lá Chắn Chống Lừa Đảo & SSL",
+                    subtitle = "Cảnh báo trang giả mạo ngân hàng/Punycode (xn--) & chứng chỉ SSL lỗi",
+                    checked = antiPhishingEnabled
+                ) { enabled ->
+                    antiPhishingEnabled = enabled
+                    saveCommercialUiPrefs()
+                }
+
+                ShieldToggleRow(
+                    title = "🧹 Tự Xóa Mã Theo Dõi URL (Clean URL)",
+                    subtitle = "Tự cắt bỏ fbclid, gclid, utm_*, si, igshid khi mở & chia sẻ liên kết",
+                    checked = cleanUrlEnabled
+                ) { enabled ->
+                    cleanUrlEnabled = enabled
+                    saveCommercialUiPrefs()
+                }
+
+                ShieldToggleRow(
+                    title = "📳 Rung Phản Hồi Xúc Giác (Haptic Feedback)",
+                    subtitle = "Phản hồi rung tinh tế khi vuốt chuyển tab, kéo tải lại & mở khóa vân tay",
+                    checked = hapticsEnabled
+                ) { enabled ->
+                    hapticsEnabled = enabled
+                    saveCommercialUiPrefs()
                 }
 
                 ShieldToggleRow(
