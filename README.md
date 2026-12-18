@@ -1,4 +1,17 @@
-# XBrowser Turbo v7.1.0 Engine+ Edition
+# XBrowser Turbo v8.0.0 Kính Lỏng Edition
+
+## Giao diện Kính Lỏng v8.0.0 (làm lại UI)
+
+- Giao diện viết bằng Kotlin + Jetpack Compose, dùng thư viện Kính Lỏng `top.yukonga.miuix.kmp:miuix-blur:0.9.4-rc01` khai báo trong `gradle/libs.versions.toml` và nạp qua `libs.miuix.blur` trong `app/build.gradle.kts`.
+- Thanh điều hướng nổi phía dưới gọi đủ pipeline của thư viện: `drawBackdrop` + `blur` + `lens` (khúc xạ viền + sắc sai nhẹ), kết hợp nền Aurora và viền sáng BloomStroke.
+- Trang chủ tối giản, dễ dùng: thanh tìm kiếm Kính Lỏng, 4 nút truy cập nhanh (Dấu trang / Lịch sử / Tải xuống / Kho ẩn), lối tắt Kính Lỏng và thanh điều hướng 5 nút.
+- Thanh địa chỉ Kính Lỏng gọn gàng, gợi ý tìm kiếm dạng thẻ kính; Trung tâm điều khiển và màn hình chào mừng được làm lại đồng bộ.
+- Thanh tiến trình tải trang mượt hơn nhờ nội suy `animateFloatAsState` (240 ms) trên nền gradient và mờ dần khi tải xong.
+- APK release: `release/xbrowser-v8.0.0-release.apk` (7.3 MB, R8 minify + shrinkResources, ký keystore cố định `CN=Orca Build`; minSdk 33 do `miuix-blur` yêu cầu).
+
+---
+
+## Phiên bản v7.1.0 Engine+ Edition
 
 Trình duyệt web Android **kiến trúc lõi Engine+ (vượt xa WebView gốc)** được xây dựng trên Kotlin + Jetpack Compose + Material Design 3 + AndroidX WebKit (`document_start`) + **AndroidX Media3 ExoPlayer phần cứng** + **Phụ Đề Trung – Việt Pro (Pinyin + .SRT/.VTT/.ASS)**, kết hợp giao diện Kính Lỏng tối giản gọn gàng và toàn bộ hệ sinh thái thương mại.
 

@@ -23,7 +23,14 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Public
+import androidx.compose.material.icons.rounded.RocketLaunch
+import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -67,21 +74,20 @@ fun CommercialOnboardingOverlay(
     onFinish: () -> Unit
 ) {
     var step by remember { mutableIntStateOf(0) }
+    val accent = CinemaColors.glassTintColor
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF070B16), Color(0xFF0B1224), Color(0xFF06070B))
-                )
-            )
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .padding(22.dp)
+            .background(CinemaColors.BgAmoled)
     ) {
+        LiquidGlassAuroraBackground()
         Column(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .padding(horizontal = 22.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
@@ -93,19 +99,29 @@ fun CommercialOnboardingOverlay(
                     repeat(3) { idx ->
                         Box(
                             modifier = Modifier
-                                .size(width = if (step == idx) 26.dp else 8.dp, height = 8.dp)
+                                .size(width = if (step == idx) 28.dp else 8.dp, height = 8.dp)
                                 .clip(CircleShape)
-                                .background(if (step == idx) CinemaColors.Cyan else CinemaColors.SurfaceHigh)
+                                .background(
+                                    if (step == idx) accent
+                                    else Color.White.copy(alpha = if (CinemaColors.isLightTheme) 0.45f else 0.16f)
+                                )
                         )
                     }
                 }
-                Text(
-                    text = "Bỏ qua",
-                    color = CinemaColors.TextSecondary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.clickable { onFinish() }.padding(6.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color.White.copy(alpha = if (CinemaColors.isLightTheme) 0.55f else 0.08f))
+                        .clickable { onFinish() }
+                        .padding(horizontal = 12.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "Bỏ qua",
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
             }
 
             Column(
@@ -116,62 +132,116 @@ fun CommercialOnboardingOverlay(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
+                val heroIcon = when (step) {
+                    0 -> Icons.Rounded.Palette
+                    1 -> Icons.Rounded.Shield
+                    else -> Icons.Rounded.RocketLaunch
+                }
+                Box(
+                    modifier = Modifier
+                        .size(68.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(accent.copy(alpha = 0.95f), CinemaColors.Violet.copy(alpha = 0.75f))
+                            )
+                        )
+                        .border(1.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(22.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = heroIcon,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(32.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(16.dp))
+
                 when (step) {
                     0 -> {
-                        Text("💎", fontSize = 54.sp)
-                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
                             text = "Chào mừng đến XBrowser Turbo",
-                            color = Color.White,
+                            color = CinemaColors.TextPrimary,
                             fontSize = 22.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = "Chọn phong cách giao diện Kính Lỏng yêu thích để bắt đầu trải nghiệm duyệt web siêu tốc 120Hz.",
+                            text = "Chọn phong cách giao diện Kính Lỏng yêu thích để bắt đầu trải nghiệm duyệt web mượt mà.",
                             color = CinemaColors.TextSecondary,
                             fontSize = 13.sp,
                             textAlign = TextAlign.Center,
                             lineHeight = 19.sp
                         )
                         Spacer(modifier = Modifier.height(22.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
                             listOf(
-                                AppThemePreset.LIQUID_GLASS_DARK,
-                                AppThemePreset.LIQUID_GLASS_LIGHT,
-                                AppThemePreset.AMOLED_CYBER
-                            ).forEach { preset ->
+                                AppThemePreset.LIQUID_GLASS_DARK to "Tối, sâu, ánh kim dịu mắt",
+                                AppThemePreset.LIQUID_GLASS_LIGHT to "Sáng, trong trẻo, dễ đọc",
+                                AppThemePreset.AMOLED_CYBER to "Đen tiết kiệm pin cho màn OLED"
+                            ).forEach { (preset, desc) ->
                                 val selected = currentPreset == preset
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(16.dp))
-                                        .background(if (selected) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.Surface)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(CinemaColors.glassCardBrush(elevated = true))
                                         .border(
                                             if (selected) 1.5.dp else 1.dp,
-                                            if (selected) CinemaColors.Cyan else CinemaColors.Border,
-                                            RoundedCornerShape(16.dp)
+                                            CinemaColors.glassBorderBrush(if (selected) accent else null),
+                                            RoundedCornerShape(18.dp)
                                         )
                                         .clickable { onSelectTheme(preset) }
-                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                        .padding(horizontal = 16.dp, vertical = 13.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(preset.label, color = CinemaColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.Bold)
-                                    Text(if (selected) "✅ Đang chọn" else "Chọn", color = if (selected) CinemaColors.Cyan else CinemaColors.TextMuted, fontSize = 12.sp)
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = preset.label,
+                                            color = CinemaColors.TextPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Text(
+                                            text = desc,
+                                            color = CinemaColors.TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(if (selected) accent else Color.Transparent)
+                                            .border(
+                                                width = 1.5.dp,
+                                                color = if (selected) accent else CinemaColors.TextMuted,
+                                                shape = CircleShape
+                                            ),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (selected) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Check,
+                                                contentDescription = "Đang chọn",
+                                                tint = Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
 
                     1 -> {
-                        Text("🛡️", fontSize = 54.sp)
-                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "Lá Chắn Bảo Mật & Sửa Link Thông Minh",
-                            color = Color.White,
-                            fontSize = 20.sp,
+                            text = "Lá chắn bảo mật & sửa link",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center
                         )
@@ -185,19 +255,17 @@ fun CommercialOnboardingOverlay(
                         )
                         Spacer(modifier = Modifier.height(20.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
-                            OnboardingToggle("▶️ Chặn Quảng Cáo YouTube", "Cắt QC đầu/giữa video & banner tài trợ", youtubeAdBlock, onToggleYoutubeAdBlock)
-                            OnboardingToggle("🔗 Tự Sửa Link Lách Luật", "Sửa hxxp, [.], 'chấm com', Base64 tự động", smartLinkRepair, onToggleSmartLinkRepair)
-                            OnboardingToggle("🧹 Clean URL Chống Theo Dõi", "Tự cắt fbclid, gclid, utm_* khỏi mọi link", cleanUrlEnabled, onToggleCleanUrl)
+                            OnboardingToggle("Chặn quảng cáo YouTube", "Cắt QC đầu/giữa video & banner tài trợ", youtubeAdBlock, onToggleYoutubeAdBlock)
+                            OnboardingToggle("Tự sửa link lách luật", "Sửa hxxp, [.], 'chấm com', Base64 tự động", smartLinkRepair, onToggleSmartLinkRepair)
+                            OnboardingToggle("Clean URL chống theo dõi", "Tự cắt fbclid, gclid, utm_* khỏi mọi link", cleanUrlEnabled, onToggleCleanUrl)
                         }
                     }
 
                     else -> {
-                        Text("🚀", fontSize = 54.sp)
-                        Spacer(modifier = Modifier.height(14.dp))
                         Text(
-                            text = "Sẵn Sàng Thay Thế Trình Duyệt Mặc Định",
-                            color = Color.White,
-                            fontSize = 20.sp,
+                            text = "Sẵn sàng thay thế trình duyệt mặc định",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.ExtraBold,
                             textAlign = TextAlign.Center
                         )
@@ -210,29 +278,47 @@ fun CommercialOnboardingOverlay(
                             lineHeight = 19.sp
                         )
                         Spacer(modifier = Modifier.height(22.dp))
-                        Box(
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isDefaultBrowser) CinemaColors.Emerald.copy(alpha = 0.2f)
-                                    else Color(0xFF4285F4).copy(alpha = 0.22f)
-                                )
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(CinemaColors.glassCardBrush(elevated = true))
                                 .border(
                                     1.dp,
-                                    if (isDefaultBrowser) CinemaColors.Emerald else Color(0xFF4285F4),
-                                    RoundedCornerShape(14.dp)
+                                    CinemaColors.glassBorderBrush(if (isDefaultBrowser) CinemaColors.Emerald else accent),
+                                    RoundedCornerShape(18.dp)
                                 )
                                 .clickable { onRequestDefaultBrowser() }
-                                .padding(vertical = 13.dp),
-                            contentAlignment = Alignment.Center
+                                .padding(vertical = 14.dp, horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(
-                                text = if (isDefaultBrowser) "✅ Đã là Trình Duyệt Mặc Định" else "🌐 Đặt Làm Trình Duyệt Mặc Định",
-                                color = if (isDefaultBrowser) CinemaColors.Emerald else Color(0xFF93C5FD),
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.ExtraBold
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Public,
+                                    contentDescription = null,
+                                    tint = if (isDefaultBrowser) CinemaColors.Emerald else accent,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Text(
+                                    text = if (isDefaultBrowser) "Đã là trình duyệt mặc định" else "Đặt làm trình duyệt mặc định",
+                                    color = if (isDefaultBrowser) CinemaColors.Emerald else CinemaColors.TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (isDefaultBrowser) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = CinemaColors.Emerald,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
                         }
                     }
                 }
@@ -246,30 +332,30 @@ fun CommercialOnboardingOverlay(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(CinemaColors.Surface)
-                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color.White.copy(alpha = if (CinemaColors.isLightTheme) 0.55f else 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(18.dp))
                             .clickable { step-- }
-                            .padding(vertical = 13.dp),
+                            .padding(vertical = 14.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("◀ Quay lại", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        Text("Quay lại", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 Box(
                     modifier = Modifier
                         .weight(1.5f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(CinemaColors.Cyan)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(Brush.horizontalGradient(listOf(accent, CinemaColors.Cyan)))
                         .clickable {
                             if (step < 2) step++ else onFinish()
                         }
-                        .padding(vertical = 13.dp),
+                        .padding(vertical = 14.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = if (step < 2) "Tiếp tục ▶" else "🚀 Bắt Đầu Lướt Web",
-                        color = Color(0xFF05060A),
+                        text = if (step < 2) "Tiếp tục" else "Bắt đầu lướt web",
+                        color = Color.White,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
@@ -284,21 +370,24 @@ private fun OnboardingToggle(title: String, sub: String, checked: Boolean, onCha
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(CinemaColors.Surface)
-            .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .clip(RoundedCornerShape(18.dp))
+            .background(CinemaColors.glassCardBrush(elevated = true))
+            .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(18.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
             Text(title, color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             Text(sub, color = CinemaColors.TextSecondary, fontSize = 11.sp)
         }
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = CinemaColors.Cyan)
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.White,
+                checkedTrackColor = CinemaColors.glassTintColor
+            )
         )
     }
 }
