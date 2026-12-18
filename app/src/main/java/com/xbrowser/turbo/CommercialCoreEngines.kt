@@ -109,6 +109,10 @@ data class PrivacyStatsSnapshot(
 
     val estimatedTimeSavedSec: Long
         get() = (adsBlocked * 0.32 + popupsBlocked * 0.8).toLong()
+
+    /** Sum of every numeric tile shown in the privacy dashboard. */
+    val totalBlockedCount: Long
+        get() = adsBlocked + popupsBlocked + trackersStripped + linksRepaired + phishingBlocked
 }
 
 object PrivacyStatsManager {
@@ -201,7 +205,7 @@ object DynamicAdFilterManager {
                 val conn = (URL(srcUrl).openConnection() as HttpURLConnection).apply {
                     connectTimeout = 10_000
                     readTimeout = 15_000
-                    setRequestProperty("User-Agent", "XBrowserTurbo/6.0")
+                    setRequestProperty("User-Agent", "XBrowser")
                 }
                 try {
                     if (conn.responseCode in 200..299) {

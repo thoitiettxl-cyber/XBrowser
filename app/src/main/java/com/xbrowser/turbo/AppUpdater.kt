@@ -151,7 +151,7 @@ object AppUpdater {
             val info = ReleaseInfo(
                 tag = tag,
                 version = remoteVer,
-                name = json.optString("name").ifBlank { "XBrowser Turbo $tag" },
+                name = json.optString("name").ifBlank { "XBrowser $tag" },
                 notes = json.optString("body").trim().ifBlank { "Cải thiện tốc độ, chặn quảng cáo và trải nghiệm phát video." },
                 apkUrl = apkUrl,
                 apkSize = apkSize,
@@ -236,7 +236,7 @@ object AppUpdater {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ctx.packageManager.canRequestPackageInstalls()) {
             Toast.makeText(
                 ctx,
-                "Hãy bật cho phép cài ứng dụng từ XBrowser Turbo rồi quay lại cài đặt",
+                "Hãy bật cho phép cài ứng dụng từ XBrowser rồi quay lại cài đặt",
                 Toast.LENGTH_LONG
             ).show()
             val intent = Intent(

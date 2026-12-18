@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">XBrowser Turbo</string>
+    <string name="app_name">XBrowser</string>
     <string name="shortcut_incognito">Tab Ẩn Danh</string>
     <string name="shortcut_qr">Quét Mã QR</string>
     <string name="shortcut_voice">Tìm Giọng Nói</string>

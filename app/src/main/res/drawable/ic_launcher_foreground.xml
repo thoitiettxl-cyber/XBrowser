@@ -1,22 +1,64 @@
 <?xml version="1.0" encoding="utf-8"?>
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
     android:width="108dp"
     android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <!-- Outer shield / flame silhouette -->
+    android:viewportWidth="512"
+    android:viewportHeight="512">
+    <!-- Diagonal band 1, split around the 112px mask gap (gp). -->
     <path
-        android:fillColor="#FF2E54"
-        android:pathData="M54,23L77,33V53C77,67.5 67.1,80.2 54,85C40.9,80.2 31,67.5 31,53V33L54,23Z" />
-    <!-- Inner dark core -->
+        android:pathData="M166,166 L188.12,188.12"
+        android:strokeWidth="80"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="512"
+                android:endY="512"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF4F8DFF" />
+                <item android:offset="1" android:color="#FF8B5CFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
     <path
-        android:fillColor="#0B0E18"
-        android:pathData="M54,28.5L71.5,36.2V52.5C71.5,64.2 63.8,74.4 54,78.5C44.2,74.4 36.5,64.2 36.5,52.5V36.2L54,28.5Z" />
-    <!-- Turbo Lightning + Play accent -->
+        android:pathData="M323.88,323.88 L346,346"
+        android:strokeWidth="80"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="0"
+                android:startY="0"
+                android:endX="512"
+                android:endY="512"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF4F8DFF" />
+                <item android:offset="1" android:color="#FF8B5CFF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Diagonal band 2 on top with the cyan gradient. -->
     <path
-        android:fillColor="#00E5FF"
-        android:pathData="M47,41L67,53L47,65Z" />
+        android:pathData="M346,166 L166,346"
+        android:strokeWidth="80"
+        android:strokeLineCap="round">
+        <aapt:attr name="android:strokeColor">
+            <gradient
+                android:startX="512"
+                android:startY="0"
+                android:endX="0"
+                android:endY="512"
+                android:type="linear">
+                <item android:offset="0" android:color="#FF7DF4FF" />
+                <item android:offset="1" android:color="#FFC4D2FF" />
+            </gradient>
+        </aapt:attr>
+    </path>
+    <!-- Specular highlight. -->
     <path
-        android:fillColor="#FF6B35"
-        android:pathData="M58,36L45,54H54L50,70L65,50H56Z" />
+        android:pathData="M306,166 L226,246"
+        android:strokeColor="#8CFFFFFF"
+        android:strokeWidth="8"
+        android:strokeLineCap="round" />
 </vector>

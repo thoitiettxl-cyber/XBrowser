@@ -93,7 +93,7 @@ fun PerSiteControlsOverlay(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "🛡️ Quyền & Tùy Chỉnh Trang Này",
+                        text = "Quyền & tuỳ chỉnh trang này",
                         color = CinemaColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -107,13 +107,7 @@ fun PerSiteControlsOverlay(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Text(
-                    text = "Đóng",
-                    color = CinemaColors.Cyan,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onDismiss() }.padding(4.dp)
-                )
+                SheetCloseButton(onClick = onDismiss)
             }
 
             HorizontalDivider(color = CinemaColors.Border)
@@ -567,7 +561,7 @@ fun DownloadQueueOverlay(
             ) {
                 Column {
                     Text(
-                        text = "🚀 Hàng Đợi Tải Nền (${tasks.size})",
+                        text = "Hàng đợi tải nền (${tasks.size})",
                         color = CinemaColors.TextPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.ExtraBold
@@ -578,13 +572,7 @@ fun DownloadQueueOverlay(
                         fontSize = 10.sp
                     )
                 }
-                Text(
-                    text = "Đóng",
-                    color = CinemaColors.Cyan,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.clickable { onDismiss() }.padding(4.dp)
-                )
+                SheetCloseButton(onClick = onDismiss)
             }
 
             HorizontalDivider(color = CinemaColors.Border)

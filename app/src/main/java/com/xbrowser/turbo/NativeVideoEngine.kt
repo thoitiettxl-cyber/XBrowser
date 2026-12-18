@@ -86,6 +86,7 @@ data class ExoQualityTrackOption(
 )
 
 object NativeVideoClassifier {
+    @OptIn(UnstableApi::class)
     fun inferMimeType(url: String): String? {
         val lower = url.lowercase()
         return when {

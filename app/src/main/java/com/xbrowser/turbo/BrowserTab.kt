@@ -69,7 +69,7 @@ enum class DnsBoostProvider(
 ) {
     OFF("Mặc định mạng", ""),
     CLOUDFLARE("Cloudflare 1.1.1.1", "https://cloudflare-dns.com/dns-query"),
-    ADGUARD("AdGuard DNS (Chặn QC)", "https://dns.adguard-dns.com/resolve"),
+    ADGUARD("AdGuard DNS (Chặn quảng cáo)", "https://dns.adguard-dns.com/resolve"),
     GOOGLE("Google DoH 8.8.8.8", "https://dns.google/resolve"),
     QUAD9("Quad9 Bảo Mật", "https://dns.quad9.net:5053/dns-query");
 
@@ -103,13 +103,13 @@ enum class AppThemePreset(
     val label: String,
     val shortBadge: String
 ) {
-    LIQUID_GLASS_DARK("liquid_dark", "Kính Lỏng Tối", "💎 Kính Tối"),
-    LIQUID_GLASS_LIGHT("liquid_light", "Kính Lỏng Sáng", "🫧 Kính Sáng"),
-    AMOLED_CYBER("amoled", "Đen AMOLED", "🌑 AMOLED"),
-    CRIMSON_PRO("crimson", "Đỏ Cam Neon", "🔥 Cam Neon"),
-    EMERALD_PRO("emerald", "Xanh Ngọc Lục Bảo", "🟢 Ngọc Lục"),
-    OCEAN_GLASS("ocean", "Đại Dương Kính", "🌊 Đại Dương"),
-    DAYLIGHT_PRO("light", "Sáng Tiêu Chuẩn", "☀️ Sáng");
+    LIQUID_GLASS_DARK("liquid_dark", "Kính lỏng tối", "Kính tối"),
+    LIQUID_GLASS_LIGHT("liquid_light", "Kính lỏng sáng", "Kính sáng"),
+    AMOLED_CYBER("amoled", "Đen AMOLED", "AMOLED"),
+    CRIMSON_PRO("crimson", "Đỏ cam neon", "Cam neon"),
+    EMERALD_PRO("emerald", "Xanh ngọc lục bảo", "Ngọc lục"),
+    OCEAN_GLASS("ocean", "Đại dương kính", "Đại dương"),
+    DAYLIGHT_PRO("light", "Sáng tiêu chuẩn", "Sáng");
 
     companion object {
         fun fromCode(code: String?): AppThemePreset {
@@ -189,6 +189,15 @@ data class SpeedDialItem(
     val accentHex: Long
 )
 
+data class PageLoadError(
+    val title: String,
+    val detail: String,
+    val url: String,
+    val code: Int = 0,
+    val isSsl: Boolean = false,
+    val blockedByFilter: Boolean = false
+)
+
 data class DetectedStream(
     val url: String,
     val type: String,
@@ -239,6 +248,8 @@ class BrowserTab(
     var progress by mutableIntStateOf(0)
     var canGoBack by mutableStateOf(false)
     var canGoForward by mutableStateOf(false)
+    var loadError by mutableStateOf<PageLoadError?>(null)
+    var httpsVerified by mutableStateOf(false)
 
     var hasVideo by mutableStateOf(false)
     var isPlaying by mutableStateOf(false)
@@ -299,6 +310,8 @@ class BrowserTab(
         progress = 0
         canGoBack = false
         canGoForward = false
+        loadError = null
+        httpsVerified = false
         hasVideo = false
         isPlaying = false
         playbackSpeed = 1.0f

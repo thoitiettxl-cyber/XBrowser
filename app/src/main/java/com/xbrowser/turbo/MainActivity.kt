@@ -21,6 +21,8 @@ import android.graphics.Color as AndroidColor
 import android.graphics.Paint
 import android.graphics.RectF
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -57,6 +59,7 @@ import android.webkit.PermissionRequest
 import android.webkit.URLUtil
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
@@ -82,6 +85,7 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
@@ -127,31 +131,45 @@ import androidx.compose.material.icons.rounded.Build
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DesktopWindows
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.FindInPage
+import androidx.compose.material.icons.rounded.GTranslate
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MenuBook
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PrivacyTip
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Translate
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Undo
 import androidx.compose.material.icons.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -176,6 +194,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.dropShadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -185,7 +205,9 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -202,6 +224,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -221,9 +244,9 @@ internal object CinemaColors {
     var Crimson by mutableStateOf(Color(0xFFFF5C8A))
     var Flame by mutableStateOf(Color(0xFFFF9F6A))
     var Gold by mutableStateOf(Color(0xFFF7C95C))
-    var Cyan by mutableStateOf(Color(0xFF62B6FF))
+    var Cyan by mutableStateOf(Color(0xFF7DF4FF))
     var Emerald by mutableStateOf(Color(0xFF45D6A0))
-    var Violet by mutableStateOf(Color(0xFFA18CFF))
+    var Violet by mutableStateOf(Color(0xFF8B5CFF))
     var TextPrimary by mutableStateOf(Color(0xFFF5F8FF))
     var TextSecondary by mutableStateOf(Color(0xFFA8B5D1))
     var TextMuted by mutableStateOf(Color(0xFF6C7A99))
@@ -234,7 +257,7 @@ internal object CinemaColors {
     var glassOpacity by mutableFloatStateOf(0.58f)
     var glassBorderGlow by mutableFloatStateOf(0.52f)
     var glassCornerDp by mutableIntStateOf(24)
-    var glassTintHex by mutableLongStateOf(0xFF5B8CFFL)
+    var glassTintHex by mutableLongStateOf(0xFF4F8DFFL)
 
     val glassTintColor: Color
         get() = Color(glassTintHex)
@@ -275,9 +298,9 @@ internal object CinemaColors {
                 Crimson = Color(0xFFFF5C8A)
                 Flame = Color(0xFFFF9F6A)
                 Gold = Color(0xFFF7C95C)
-                Cyan = Color(0xFF62B6FF)
+                Cyan = Color(0xFF7DF4FF)
                 Emerald = Color(0xFF45D6A0)
-                Violet = Color(0xFFA18CFF)
+                Violet = Color(0xFF8B5CFF)
                 TextPrimary = Color(0xFFF5F8FF)
                 TextSecondary = Color(0xFFA8B5D1)
                 TextMuted = Color(0xFF6C7A99)
@@ -290,9 +313,9 @@ internal object CinemaColors {
                 Crimson = Color(0xFFE11D48)
                 Flame = Color(0xFFEA580C)
                 Gold = Color(0xFFD97706)
-                Cyan = Color(0xFF2563EB)
+                Cyan = Color(0xFF4F8DFF)
                 Emerald = Color(0xFF059669)
-                Violet = Color(0xFF7C3AED)
+                Violet = Color(0xFF8B5CFF)
                 TextPrimary = Color(0xFF111827)
                 TextSecondary = Color(0xFF475569)
                 TextMuted = Color(0xFF64748B)
@@ -444,8 +467,28 @@ class MainActivity : ComponentActivity() {
         val launchIntent: Intent,
         val fallbackUrl: String? = null
     )
+    private data class PendingLinkRepair(
+        val original: String,
+        val repairedUrl: String,
+        val reason: String
+    )
+    private data class CleanUrlUndo(
+        val originalUrl: String,
+        val cleanedUrl: String,
+        val removedCount: Int,
+        val tabId: String
+    )
+    private data class InputResolution(
+        val url: String,
+        val repair: LinkRepairResult?,
+        val cleanedCount: Int,
+        val beforeCleanUrl: String
+    )
 
     private var linkContextMenu by mutableStateOf<LinkContextInfo?>(null)
+    private var pendingLinkRepair by mutableStateOf<PendingLinkRepair?>(null)
+    private var cleanUrlUndo by mutableStateOf<CleanUrlUndo?>(null)
+    private var googleBannerDismissed by mutableStateOf(false)
     private var pendingJsDialog by mutableStateOf<PendingJsDialog?>(null)
     private var pendingWebPermission by mutableStateOf<PendingWebPermission?>(null)
     private var pendingExternalIntent by mutableStateOf<PendingExternalIntent?>(null)
@@ -617,7 +660,7 @@ class MainActivity : ComponentActivity() {
     private var showSubtitleSheet by mutableStateOf(false)
     private var externalSubtitleCues by mutableStateOf<List<SubtitleCue>>(emptyList())
     private var externalSubtitleName by mutableStateOf("")
-    private var smartLinkRepairEnabled by mutableStateOf(true)
+    private var smartLinkRepairEnabled by mutableStateOf(false)
     private var cleanUrlEnabled by mutableStateOf(true)
     private var antiPhishingEnabled by mutableStateOf(true)
     private var hapticsEnabled by mutableStateOf(true)
@@ -630,6 +673,7 @@ class MainActivity : ComponentActivity() {
     private var privacyStats by mutableStateOf(PrivacyStatsSnapshot())
     private var storageSnapshot by mutableStateOf(StorageUsageSnapshot())
     private var dynamicFilterCount by mutableIntStateOf(0)
+    private var dynamicFilterError by mutableStateOf<String?>(null)
     private var isUpdatingDynamicFilters by mutableStateOf(false)
     private var showPasswordVault by mutableStateOf(false)
     private var passwordVaultUnlocked by mutableStateOf(false)
@@ -750,7 +794,12 @@ class MainActivity : ComponentActivity() {
             .getBoolean("onboarding_done_v6", false)
         lifecycleScope.launch(Dispatchers.IO) {
             val loaded = DynamicAdFilterManager.loadCachedFromDisk(this@MainActivity)
-            runOnUiThread { dynamicFilterCount = loaded }
+            runOnUiThread {
+                dynamicFilterCount = loaded
+                if (loaded == 0) {
+                    refreshDynamicAdFilters(silent = true)
+                }
+            }
         }
         readAloudEngine = ReadAloudEngine(this) { st ->
             runOnUiThread { readAloudState = st }
@@ -986,9 +1035,9 @@ class MainActivity : ComponentActivity() {
         }
         runCatching {
             startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))
-            showTransientStatus("Chọn XBrowser Turbo trong mục Ứng dụng trình duyệt")
+            showTransientStatus("Chọn XBrowser trong mục Ứng dụng trình duyệt")
         }.onFailure {
-            showTransientStatus("Vào Cài đặt → Ứng dụng mặc định → Trình duyệt → XBrowser Turbo")
+            showTransientStatus("Vào Cài đặt → Ứng dụng mặc định → Trình duyệt → XBrowser")
         }
     }
 
@@ -1034,16 +1083,8 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 val shared = incoming.getStringExtra(Intent.EXTRA_TEXT)?.trim()
                 if (!shared.isNullOrBlank()) {
-                    val repaired = if (smartLinkRepairEnabled) SmartLinkRepairEngine.tryRepair(shared) else null
-                    if (repaired != null) {
-                        targetToOpen = repaired.repairedUrl
-                        if (repaired.wasRepaired) {
-                            showTransientStatus("🔗 ${repaired.reason} → ${repaired.repairedUrl.take(48)}")
-                        }
-                    } else {
-                        val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)
-                        targetToOpen = urlMatch?.value ?: shared
-                    }
+                    val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(shared)?.value
+                    targetToOpen = urlMatch ?: shared
                 }
             }
             Intent.ACTION_WEB_SEARCH -> {
@@ -1109,7 +1150,7 @@ class MainActivity : ComponentActivity() {
         } else url
         val sendIntent = Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-            putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "XBrowser Turbo" })
+            putExtra(Intent.EXTRA_SUBJECT, title.ifBlank { "XBrowser" })
             putExtra(Intent.EXTRA_TEXT, cleanUrl)
         }
         runCatching {
@@ -1188,21 +1229,24 @@ class MainActivity : ComponentActivity() {
         showPrivacyDashboard = true
     }
 
-    private fun refreshDynamicAdFilters() {
+    private fun refreshDynamicAdFilters(silent: Boolean = false) {
         if (isUpdatingDynamicFilters) return
         isUpdatingDynamicFilters = true
-        showTransientStatus("🔄 Đang tải bộ lọc chặn QC ABPVN & EasyList...")
+        dynamicFilterError = null
+        if (!silent) showTransientStatus("Đang tải bộ lọc quảng cáo...")
         lifecycleScope.launch {
             runCatching {
                 DynamicAdFilterManager.refreshFromCloud(this@MainActivity)
             }.onSuccess { count ->
                 isUpdatingDynamicFilters = false
+                dynamicFilterError = null
                 dynamicFilterCount = count
                 storageSnapshot = StorageManagerHelper.inspect(this@MainActivity)
-                showTransientStatus("✅ Đã cập nhật $count tên miền chặn quảng cáo!")
+                if (!silent) showTransientStatus("Đã cập nhật $count tên miền chặn quảng cáo")
             }.onFailure { err ->
                 isUpdatingDynamicFilters = false
-                showTransientStatus("⚠️ Cập nhật bộ lọc thất bại: ${err.message ?: "Lỗi mạng"}")
+                dynamicFilterError = err.message ?: "Lỗi mạng"
+                if (!silent) showTransientStatus("Cập nhật bộ lọc thất bại: ${dynamicFilterError}")
             }
         }
     }
@@ -2091,81 +2135,157 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun repairAndOpenClipboardLink() {
-        val clip = readClipboardText()
+        val clip = readClipboardText().trim()
         if (clip.isBlank()) {
-            showTransientStatus("⚠️ Clipboard đang trống — hãy sao chép bình luận/link lách luật trước")
+            showTransientStatus("Clipboard đang trống — hãy sao chép liên kết trước")
             return
         }
         val res = SmartLinkRepairEngine.tryRepair(clip)
         if (res != null) {
-            showTransientStatus("🔗 ${res.reason}: ${res.repairedUrl.take(52)}")
-            loadInputInTab(currentTab(), res.repairedUrl)
+            var finalUrl = res.repairedUrl
+            if (autoHttpsUpgradeEnabled &&
+                finalUrl.startsWith("http://", ignoreCase = true) &&
+                !finalUrl.contains("127.0.0.1") &&
+                !finalUrl.contains("localhost") &&
+                !finalUrl.contains("192.168.")
+            ) {
+                finalUrl = "https://" + finalUrl.substring(7)
+            }
+            if (res.wasRepaired) {
+                PrivacyStatsManager.increment(this, linksRepaired = 1L)
+                privacyStats = PrivacyStatsManager.load(this)
+                pendingLinkRepair = PendingLinkRepair(
+                    original = clip,
+                    repairedUrl = finalUrl,
+                    reason = res.reason
+                )
+            } else {
+                loadInputInTab(currentTab(), finalUrl, allowAutoRepair = false)
+            }
         } else {
-            showTransientStatus("⚠️ Không tìm thấy link hợp lệ trong Clipboard")
+            val urlMatch = Regex("https?://\\S+", RegexOption.IGNORE_CASE).find(clip)?.value
+            if (urlMatch != null) {
+                loadInputInTab(currentTab(), urlMatch, allowAutoRepair = false)
+            } else {
+                showTransientStatus("Không tìm thấy liên kết hợp lệ trong clipboard")
+            }
         }
+    }
+
+    private fun isPlainDomainInput(text: String): Boolean {
+        val t = text.trim()
+        if (t.contains("://") || t.contains(' ') || t.contains("..")) return false
+        val host = t.substringBefore('/').substringBefore('?').substringBefore('#')
+        return host.contains('.') && Regex("^[A-Za-z0-9.-]+(:\\d+)?$").matches(host)
+    }
+
+    private fun upgradeHttpIfNeeded(url: String): String {
+        if (autoHttpsUpgradeEnabled &&
+            url.startsWith("http://", ignoreCase = true) &&
+            !url.contains("127.0.0.1") &&
+            !url.contains("localhost") &&
+            !url.contains("192.168.")
+        ) {
+            return "https://" + url.substring(7)
+        }
+        return url
+    }
+
+    private fun resolveInput(
+        rawInput: String,
+        allowRepair: Boolean,
+        bypassCleanUrl: Boolean
+    ): InputResolution {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return InputResolution("", null, 0, "")
+        if (trimmed.startsWith("about:", ignoreCase = true)) {
+            return InputResolution(trimmed, null, 0, trimmed)
+        }
+
+        var finalUrl = trimmed
+        var repair: LinkRepairResult? = null
+        var handled = false
+
+        if (allowRepair && smartLinkRepairEnabled && !isPlainDomainInput(trimmed)) {
+            val repaired = SmartLinkRepairEngine.tryRepair(trimmed)
+            if (repaired != null) {
+                finalUrl = upgradeHttpIfNeeded(repaired.repairedUrl)
+                repair = repaired
+                handled = true
+            }
+        }
+
+        if (!handled) {
+            finalUrl = when {
+                trimmed.startsWith("http://", ignoreCase = true) ||
+                    trimmed.startsWith("https://", ignoreCase = true) ||
+                    trimmed.startsWith("about:", ignoreCase = true) -> upgradeHttpIfNeeded(trimmed)
+                !trimmed.contains(' ') &&
+                    trimmed.contains('.') &&
+                    trimmed.substringAfterLast('.').length >= 2 -> "https://$trimmed"
+                else -> {
+                    val encoded = runCatching { URLEncoder.encode(trimmed, "UTF-8") }.getOrDefault(trimmed)
+                    selectedEngine.searchUrlPrefix + encoded
+                }
+            }
+        }
+
+        val beforeClean = finalUrl
+        var cleanedCount = 0
+        if (!bypassCleanUrl && cleanUrlEnabled) {
+            val cleaned = CleanUrlEngine.clean(finalUrl)
+            if (cleaned.strippedCount > 0) {
+                cleanedCount = cleaned.strippedCount
+                finalUrl = cleaned.cleanedUrl
+            }
+        }
+        return InputResolution(finalUrl, repair, cleanedCount, beforeClean)
     }
 
     private fun normalizeInputToUrl(rawInput: String): String {
-        val trimmed = rawInput.trim()
-        if (trimmed.isEmpty()) return ""
-        if (trimmed.startsWith("about:", ignoreCase = true)) return trimmed
-
-        if (smartLinkRepairEnabled) {
-            val repaired = SmartLinkRepairEngine.tryRepair(trimmed)
-            if (repaired != null) {
-                var finalUrl = repaired.repairedUrl
-                if (autoHttpsUpgradeEnabled &&
-                    finalUrl.startsWith("http://", ignoreCase = true) &&
-                    !finalUrl.contains("127.0.0.1") &&
-                    !finalUrl.contains("localhost") &&
-                    !finalUrl.contains("192.168.")
-                ) {
-                    finalUrl = "https://" + finalUrl.substring(7)
-                }
-                if (repaired.wasRepaired) {
-                    PrivacyStatsManager.increment(this, linksRepaired = 1L)
-                    privacyStats = PrivacyStatsManager.load(this)
-                    showTransientStatus("🔗 ${repaired.reason} → ${finalUrl.take(48)}")
-                }
-                if (cleanUrlEnabled) {
-                    val cleaned = CleanUrlEngine.clean(finalUrl)
-                    if (cleaned.strippedCount > 0) {
-                        PrivacyStatsManager.increment(this, trackers = cleaned.strippedCount.toLong())
-                        privacyStats = PrivacyStatsManager.load(this)
-                    }
-                    finalUrl = cleaned.cleanedUrl
-                }
-                return finalUrl
-            }
-        }
-
-        if (trimmed.startsWith("http://", ignoreCase = true) ||
-            trimmed.startsWith("https://", ignoreCase = true) ||
-            trimmed.startsWith("about:", ignoreCase = true)
-        ) {
-            if (autoHttpsUpgradeEnabled &&
-                trimmed.startsWith("http://", ignoreCase = true) &&
-                !trimmed.contains("127.0.0.1") &&
-                !trimmed.contains("localhost") &&
-                !trimmed.contains("192.168.")
-            ) {
-                return "https://" + trimmed.substring(7)
-            }
-            return trimmed
-        }
-        val looksLikeDomain = !trimmed.contains(' ') &&
-            trimmed.contains('.') &&
-            trimmed.substringAfterLast('.').length >= 2
-        if (looksLikeDomain) {
-            return "https://$trimmed"
-        }
-        val encoded = runCatching { URLEncoder.encode(trimmed, "UTF-8") }.getOrDefault(trimmed)
-        return selectedEngine.searchUrlPrefix + encoded
+        return resolveInput(rawInput, allowRepair = true, bypassCleanUrl = false).url
     }
 
-    private fun loadInputInTab(tab: BrowserTab, rawInput: String) {
-        val targetUrl = normalizeInputToUrl(rawInput)
+    private fun loadInputInTab(
+        tab: BrowserTab,
+        rawInput: String,
+        allowAutoRepair: Boolean = true,
+        bypassCleanUrl: Boolean = false
+    ) {
+        val trimmed = rawInput.trim()
+        if (trimmed.isEmpty()) return
+
+        if (allowAutoRepair && smartLinkRepairEnabled && !isPlainDomainInput(trimmed)) {
+            val repaired = SmartLinkRepairEngine.tryRepair(trimmed)
+            if (repaired != null && repaired.wasRepaired) {
+                PrivacyStatsManager.increment(this, linksRepaired = 1L)
+                privacyStats = PrivacyStatsManager.load(this)
+                pendingLinkRepair = PendingLinkRepair(
+                    original = trimmed,
+                    repairedUrl = upgradeHttpIfNeeded(repaired.repairedUrl),
+                    reason = repaired.reason
+                )
+                return
+            }
+        }
+
+        val resolved = resolveInput(rawInput, allowRepair = false, bypassCleanUrl = bypassCleanUrl)
+        val targetUrl = resolved.url
         if (targetUrl.isEmpty()) return
+
+        if (resolved.cleanedCount > 0) {
+            PrivacyStatsManager.increment(this, trackers = resolved.cleanedCount.toLong())
+            privacyStats = PrivacyStatsManager.load(this)
+            cleanUrlUndo = CleanUrlUndo(
+                originalUrl = resolved.beforeCleanUrl,
+                cleanedUrl = targetUrl,
+                removedCount = resolved.cleanedCount,
+                tabId = tab.id
+            )
+        } else {
+            cleanUrlUndo = null
+        }
+
         if (antiPhishingEnabled) {
             val alert = AntiPhishingEngine.inspectUrl(targetUrl)
             if (alert != null) {
@@ -2178,11 +2298,61 @@ class MainActivity : ComponentActivity() {
             }
         }
         tab.url = targetUrl
+        tab.loadError = null
+        tab.httpsVerified = false
         val wv = ensureWebView(tab)
         applySiteRuleToWebView(tab, targetUrl)
         wv.settings.userAgentString = resolveUserAgentForTab(tab, targetUrl)
         wv.loadUrl(targetUrl)
         syncWebViewVisibility()
+    }
+
+    private fun buildPageLoadError(url: String, code: Int, description: String): PageLoadError {
+        val offline = description.contains("ERR_INTERNET_DISCONNECTED", ignoreCase = true) ||
+            description.contains("ERR_NETWORK_CHANGED", ignoreCase = true)
+        val (title, baseDetail) = if (offline) {
+            "Mất kết nối mạng" to "Thiết bị đang không có kết nối Internet. Bật Wi-Fi hoặc dữ liệu di động rồi thử lại."
+        } else when (code) {
+            WebViewClient.ERROR_HOST_LOOKUP ->
+                "Không tìm thấy máy chủ" to "Không phân giải được tên miền (lỗi DNS). Kiểm tra kết nối mạng hoặc thử lại."
+            WebViewClient.ERROR_CONNECT ->
+                "Không thể kết nối" to "Không mở được kết nối tới máy chủ. Máy chủ có thể đang tắt hoặc chặn truy cập."
+            WebViewClient.ERROR_TIMEOUT ->
+                "Hết thời gian chờ" to "Máy chủ phản hồi quá chậm. Kiểm tra mạng và thử tải lại."
+            WebViewClient.ERROR_FAILED_SSL_HANDSHAKE ->
+                "Lỗi bắt tay SSL" to "Không thiết lập được kết nối mã hóa an toàn với máy chủ."
+            WebViewClient.ERROR_UNSUPPORTED_SCHEME ->
+                "Giao thức không được hỗ trợ" to "Địa chỉ này dùng giao thức mà trình duyệt không thể mở."
+            WebViewClient.ERROR_REDIRECT_LOOP ->
+                "Chuyển hướng vòng lặp" to "Trang chuyển hướng quá nhiều lần nên đã dừng tải."
+            WebViewClient.ERROR_TOO_MANY_REQUESTS ->
+                "Quá nhiều yêu cầu" to "Máy chủ tạm thời từ chối yêu cầu. Thử lại sau ít phút."
+            WebViewClient.ERROR_BAD_URL ->
+                "Địa chỉ không hợp lệ" to "URL không đúng định dạng."
+            else ->
+                "Không tải được trang" to "Đã xảy ra lỗi khi tải trang này."
+        }
+        val extra = description.trim().takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
+        return PageLoadError(
+            title = title,
+            detail = baseDetail + extra,
+            url = url,
+            code = code
+        )
+    }
+
+    private fun reportFilterBlocked(tab: BrowserTab, url: String, reason: String, view: WebView?) {
+        view?.post {
+            tab.isLoading = false
+            tab.progress = 0
+            tab.httpsVerified = false
+            tab.loadError = PageLoadError(
+                title = "Trang bị chặn bởi bộ lọc",
+                detail = reason,
+                url = url,
+                blockedByFilter = true
+            )
+        }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -2504,6 +2674,9 @@ class MainActivity : ComponentActivity() {
                             blockedAdsCount++
                             PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
                         }
+                        if (request?.isForMainFrame == true) {
+                            reportFilterBlocked(tab, reqUrl, "Yêu cầu quảng cáo YouTube đã bị chặn bởi bộ lọc.", view)
+                        }
                         return AdBlockEngine.createEmptyResponse()
                     }
                     if (isAdBlockEffectiveForUrl(tab.url)) {
@@ -2513,6 +2686,9 @@ class MainActivity : ComponentActivity() {
                                 view?.post {
                                     blockedAdsCount++
                                     PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
+                                }
+                                if (request?.isForMainFrame == true) {
+                                    reportFilterBlocked(tab, reqUrl, "Tên miền nằm trong danh sách chặn DNS (${dnsBoostProvider.label}).", view)
                                 }
                                 return AdBlockEngine.createEmptyResponse()
                             }
@@ -2530,6 +2706,9 @@ class MainActivity : ComponentActivity() {
                             view?.post {
                                 blockedAdsCount++
                                 PrivacyStatsManager.increment(this@MainActivity, ads = 1L)
+                            }
+                            if (request?.isForMainFrame == true) {
+                                reportFilterBlocked(tab, reqUrl, "URL nằm trong bộ lọc chặn quảng cáo và theo dõi.", view)
                             }
                             return AdBlockEngine.createEmptyResponse()
                         }
@@ -2625,23 +2804,42 @@ class MainActivity : ComponentActivity() {
                     handler: SslErrorHandler?,
                     error: SslError?
                 ) {
-                    if (!antiPhishingEnabled || handler == null) {
-                        handler?.cancel()
-                        return
-                    }
+                    handler?.cancel()
                     val badUrl = error?.url ?: tab.url
                     val badHost = SiteSettingsManager.normalizeHost(badUrl).ifBlank { badUrl }
                     runOnUiThread {
                         PrivacyStatsManager.increment(this@MainActivity, phishing = 1L)
                         privacyStats = PrivacyStatsManager.load(this@MainActivity)
-                        pendingSslErrorHandler?.cancel()
-                        pendingSslErrorHandler = handler
+                        pendingSslErrorHandler = null
                         pendingPhishingUrl = null
-                        pendingPhishingAlert = PhishingAlert(
+                        pendingPhishingAlert = null
+                        tab.isLoading = false
+                        tab.progress = 0
+                        tab.httpsVerified = false
+                        tab.loadError = PageLoadError(
+                            title = "Kết nối không an toàn (SSL)",
+                            detail = "Chứng chỉ SSL của $badHost không hợp lệ hoặc đã hết hạn. Đã chặn kết nối để bảo vệ dữ liệu của bạn.",
                             url = badUrl,
-                            host = badHost,
-                            reason = "Chứng chỉ bảo mật SSL của trang này không hợp lệ hoặc đã hết hạn — kết nối có thể bị nghe lén!"
+                            isSsl = true
                         )
+                    }
+                }
+
+                override fun onReceivedError(
+                    view: WebView?,
+                    request: WebResourceRequest?,
+                    error: WebResourceError?
+                ) {
+                    super.onReceivedError(view, request, error)
+                    if (request?.isForMainFrame != true) return
+                    val code = error?.errorCode ?: 0
+                    val desc = error?.description?.toString().orEmpty()
+                    val failedUrl = request.url?.toString() ?: tab.url
+                    runOnUiThread {
+                        tab.isLoading = false
+                        tab.progress = 0
+                        tab.httpsVerified = false
+                        tab.loadError = buildPageLoadError(failedUrl, code, desc)
                     }
                 }
 
@@ -2669,6 +2867,9 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     tab.isLoading = true
+                    tab.loadError = null
+                    tab.httpsVerified = false
+                    tab.progress = 0
                     tab.canGoBack = view?.canGoBack() ?: false
                     tab.canGoForward = view?.canGoForward() ?: false
                     view?.evaluateJavascript(
@@ -2689,20 +2890,25 @@ class MainActivity : ComponentActivity() {
                 override fun onPageFinished(view: WebView?, url: String?) {
                     super.onPageFinished(view, url)
                     tab.isLoading = false
-                    tab.progress = 100
                     tab.canGoBack = view?.canGoBack() ?: false
                     tab.canGoForward = view?.canGoForward() ?: false
-                    url?.let {
-                        if (it != "about:blank") {
-                            tab.url = it
-                            if (!tab.isIncognito && saveHistoryEnabled) {
-                                BrowserDataStore.recordVisit(this@MainActivity, tab.title, it)
-                                refreshLibraryLists()
-                            }
-                            if (restoreTabsEnabled) {
-                                BrowserDataStore.saveSessionTabs(this@MainActivity, tabs.toList(), activeTabId)
+                    if (tab.loadError == null) {
+                        tab.progress = 100
+                        tab.httpsVerified = !url.isNullOrBlank() && url.startsWith("https://", ignoreCase = true)
+                        url?.let {
+                            if (it != "about:blank") {
+                                tab.url = it
+                                if (!tab.isIncognito && saveHistoryEnabled) {
+                                    BrowserDataStore.recordVisit(this@MainActivity, tab.title, it)
+                                    refreshLibraryLists()
+                                }
+                                if (restoreTabsEnabled) {
+                                    BrowserDataStore.saveSessionTabs(this@MainActivity, tabs.toList(), activeTabId)
+                                }
                             }
                         }
+                    } else {
+                        tab.httpsVerified = false
                     }
                     view?.evaluateJavascript(
                         AdBlockEngine.buildBoostScript(strictTabLock, adBlockEnabled, tab.sharpMode.level, backgroundPlayGlobal),
@@ -3318,20 +3524,17 @@ class MainActivity : ComponentActivity() {
     private fun openVaultOverlay() {
         refreshVaultItems()
         val hasPin = PrivateVaultManager.getVaultPin(this).isNotEmpty()
+        vaultUnlocked = false
+        showVaultSheet = true
         if (biometricVaultEnabled && BiometricAuthHelper.isBiometricAvailable(this)) {
-            vaultUnlocked = false
-            showVaultSheet = true
             BiometricAuthHelper.authenticate(
                 activity = this,
-                title = "Mở Kho Ẩn XBrowser",
-                subtitle = "Chạm vân tay hoặc nhận diện khuôn mặt để mở khóa",
+                title = "Mở Kho ẩn XBrowser",
+                subtitle = "Xác thực vân tay hoặc khuôn mặt để mở khoá",
                 onSuccess = { vaultUnlocked = true },
                 onError = { /* Giữ màn hình nhập PIN dự phòng */ }
             )
-            return
         }
-        vaultUnlocked = !hasPin
-        showVaultSheet = true
     }
 
     private fun closeVaultOverlay() {
@@ -3349,7 +3552,12 @@ class MainActivity : ComponentActivity() {
         CinemaColors.glassOpacity = prefs.getFloat("glass_opacity", 0.68f).coerceIn(0.35f, 0.95f)
         CinemaColors.glassBorderGlow = prefs.getFloat("glass_border_glow", 0.45f).coerceIn(0.15f, 1.0f)
         CinemaColors.glassCornerDp = prefs.getInt("glass_corner_dp", 22).coerceIn(12, 28)
-        CinemaColors.glassTintHex = prefs.getLong("glass_tint_hex", 0xFF4285F4L)
+        val storedTint = prefs.getLong("glass_tint_hex", 0xFF4F8DFFL)
+        CinemaColors.glassTintHex = if (storedTint == 0xFF4285F4L || storedTint == 0xFF5B8CFFL) {
+            0xFF4F8DFFL
+        } else {
+            storedTint
+        }
         CinemaColors.applyTheme(preset)
         bottomAddressBarEnabled = prefs.getBoolean("bottom_address_bar", false)
         pinnedDownloadBarEnabled = prefs.getBoolean("pinned_download_bar", false)
@@ -3372,8 +3580,9 @@ class MainActivity : ComponentActivity() {
         subtitleDisplayMode = SubtitleDisplayMode.fromCode(prefs.getString("sub_mode", SubtitleDisplayMode.ZH_VI_PINYIN.code))
         subtitleFontSizePx = prefs.getInt("sub_font_px", 16).coerceIn(13, 22)
         subtitleOffsetMs = prefs.getLong("sub_offset_ms", 0L).coerceIn(-10_000L, 10_000L)
-        smartLinkRepairEnabled = prefs.getBoolean("smart_link_repair", true)
+        smartLinkRepairEnabled = prefs.getBoolean("smart_link_repair", false)
         cleanUrlEnabled = prefs.getBoolean("clean_url", true)
+        googleBannerDismissed = prefs.getBoolean("google_banner_dismissed", false)
         antiPhishingEnabled = prefs.getBoolean("anti_phishing", true)
         hapticsEnabled = prefs.getBoolean("haptics_on", true)
         antiWebViewStealthEnabled = prefs.getBoolean("anti_webview_stealth", true)
@@ -3411,6 +3620,7 @@ class MainActivity : ComponentActivity() {
             .putLong("sub_offset_ms", subtitleOffsetMs)
             .putBoolean("smart_link_repair", smartLinkRepairEnabled)
             .putBoolean("clean_url", cleanUrlEnabled)
+            .putBoolean("google_banner_dismissed", googleBannerDismissed)
             .putBoolean("anti_phishing", antiPhishingEnabled)
             .putBoolean("haptics_on", hapticsEnabled)
             .putBoolean("anti_webview_stealth", antiWebViewStealthEnabled)
@@ -3753,6 +3963,31 @@ class MainActivity : ComponentActivity() {
         val activeTab = currentTab()
         val scope = rememberCoroutineScope()
         val backdrop = rememberLayerBackdrop()
+        var addressBarHidden by androidx.compose.runtime.remember { mutableStateOf(false) }
+
+        LaunchedEffect(activeTab.id) {
+            addressBarHidden = false
+            var lastY = activeTab.webView?.scrollY ?: 0
+            while (isActive) {
+                delay(120L)
+                val y = activeTab.webView?.scrollY ?: 0
+                if (y <= 4) {
+                    addressBarHidden = false
+                } else if (y - lastY > 10) {
+                    addressBarHidden = true
+                } else if (lastY - y > 10) {
+                    addressBarHidden = false
+                }
+                lastY = y
+            }
+        }
+
+        LaunchedEffect(cleanUrlUndo) {
+            if (cleanUrlUndo != null) {
+                delay(8000L)
+                cleanUrlUndo = null
+            }
+        }
 
         LaunchedEffect(Unit) {
             if (autoUpdateEnabled) {
@@ -3795,6 +4030,7 @@ class MainActivity : ComponentActivity() {
 
         BackHandler {
             when {
+                pendingLinkRepair != null -> pendingLinkRepair = null
                 bossKeyStealthMode -> bossKeyStealthMode = false
                 showVoiceSheet -> stopVoiceSearch(closeSheet = true)
                 pendingJsDialog != null -> {
@@ -4099,47 +4335,21 @@ class MainActivity : ComponentActivity() {
                 LiquidGlassAuroraBackground()
                 Column(modifier = Modifier.fillMaxSize()) {
                 if (!bottomAddressBarEnabled && !activeTab.isHomePage) {
-                    TopTurboBar(activeTab = activeTab)
+                    AnimatedVisibility(
+                        visible = !addressBarHidden || activeTab.loadError != null,
+                        enter = slideInVertically { -it } + fadeIn(),
+                        exit = slideOutVertically { -it } + fadeOut()
+                    ) {
+                        TopTurboBar(activeTab = activeTab)
+                    }
+                    PageLoadProgressBar(
+                        progress = activeTab.progress,
+                        visible = activeTab.isLoading && !activeTab.isHomePage
+                    )
                 }
 
                 if (showFindBar && !activeTab.isHomePage) {
                     FindInPageBar()
-                }
-
-                val animatedLoadProgress by animateFloatAsState(
-                    targetValue = (activeTab.progress.coerceIn(8, 100)) / 100f,
-                    animationSpec = tween(durationMillis = 240),
-                    label = "pageLoadProgress"
-                )
-                AnimatedVisibility(
-                    visible = activeTab.isLoading && !activeTab.isHomePage,
-                    enter = fadeIn(),
-                    exit = fadeOut()
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 3.dp)
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color.White.copy(alpha = 0.08f))
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(animatedLoadProgress.coerceIn(0.04f, 1f))
-                                .height(3.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        listOf(
-                                            CinemaColors.glassTintColor,
-                                            CinemaColors.Cyan,
-                                            CinemaColors.Violet
-                                        )
-                                    )
-                                )
-                        )
-                    }
                 }
 
                 var pullAccum by androidx.compose.runtime.remember { mutableFloatStateOf(0f) }
@@ -4202,6 +4412,22 @@ class MainActivity : ComponentActivity() {
                         IncognitoHomeDashboard(
                             onNavigate = { input -> loadInputInTab(activeTab, input) }
                         )
+                    } else if (activeTab.loadError != null && !activeTab.isHomePage) {
+                        BrowserErrorPane(
+                            error = activeTab.loadError!!,
+                            onRetry = {
+                                loadInputInTab(
+                                    tab = activeTab,
+                                    rawInput = activeTab.url.ifBlank { activeTab.loadError?.url.orEmpty() },
+                                    allowAutoRepair = false
+                                )
+                            },
+                            onGoHome = {
+                                activeTab.resetToHome()
+                                syncWebViewVisibility()
+                            },
+                            modifier = Modifier.fillMaxSize()
+                        )
                     } else if (activeTab.isIncognito && incognitoLocked) {
                         Box(
                             modifier = Modifier
@@ -4242,6 +4468,60 @@ class MainActivity : ComponentActivity() {
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                            }
+                        }
+                    }
+
+                    val undoClean = cleanUrlUndo
+                    if (undoClean != null && !activeTab.isHomePage) {
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(CinemaColors.Surface)
+                                .border(1.dp, CinemaColors.glassBorderBrush(CinemaColors.Cyan), RoundedCornerShape(18.dp))
+                                .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Text(
+                                text = "Đã xóa ${undoClean.removedCount} tham số theo dõi",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(CinemaColors.Cyan.copy(alpha = 0.16f))
+                                    .clickable {
+                                        val target = tabs.firstOrNull { it.id == undoClean.tabId } ?: activeTab
+                                        cleanUrlUndo = null
+                                        loadInputInTab(
+                                            tab = target,
+                                            rawInput = undoClean.originalUrl,
+                                            allowAutoRepair = false,
+                                            bypassCleanUrl = true
+                                        )
+                                        showTransientStatus("Đã hoàn tác Clean URL")
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Undo,
+                                    contentDescription = null,
+                                    tint = CinemaColors.Cyan,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "Hoàn tác",
+                                    color = CinemaColors.Cyan,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
                         }
                     }
@@ -4349,21 +4629,38 @@ class MainActivity : ComponentActivity() {
                 }
 
                 if (bottomAddressBarEnabled && !activeTab.isHomePage) {
-                    TopTurboBar(activeTab = activeTab)
+                    PageLoadProgressBar(
+                        progress = activeTab.progress,
+                        visible = activeTab.isLoading && !activeTab.isHomePage
+                    )
+                    AnimatedVisibility(
+                        visible = !addressBarHidden || activeTab.loadError != null,
+                        enter = slideInVertically { it } + fadeIn(),
+                        exit = slideOutVertically { it } + fadeOut()
+                    ) {
+                        TopTurboBar(activeTab = activeTab)
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(82.dp))
                 }
             }
 
-            BottomNavBar(
-                activeTab = activeTab,
-                backdrop = backdrop,
-                menuActive = showShieldSheet,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
-            )
+            val anySheetOpen = showShieldSheet || showTabSheet || showUpdateSheet || showStreamSheet ||
+                showVaultSheet || showThemeAddonsSheet || showSpeedTestSheet || showGoogleSyncSheet ||
+                showGeminiSheet || showLibrarySheet || showSubtitleSheet || showSiteSettingsSheet ||
+                showDownloadQueueSheet || showQrScannerSheet || showPasswordVault || showPrivacyDashboard ||
+                showOnboarding || pendingLinkRepair != null || activeVaultPreview != null
+            if (!anySheetOpen) {
+                BottomNavBar(
+                    activeTab = activeTab,
+                    backdrop = backdrop,
+                    menuActive = showShieldSheet,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                )
+            }
 
             // Shield & Privacy Settings Bottom Overlay
             AnimatedVisibility(
@@ -4652,6 +4949,7 @@ class MainActivity : ComponentActivity() {
                     storage = storageSnapshot,
                     dynamicDomainCount = dynamicFilterCount,
                     dynamicLastUpdateMs = DynamicAdFilterManager.lastUpdatedMs(this@MainActivity),
+                    dynamicFilterError = dynamicFilterError,
                     isUpdatingFilters = isUpdatingDynamicFilters,
                     lastCrashLog = CrashGuardManager.readLastCrashSummary(this@MainActivity),
                     onUpdateDynamicFilters = { refreshDynamicAdFilters() },
@@ -4950,6 +5248,20 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val repairDlg = pendingLinkRepair
+            if (repairDlg != null) {
+                LinkRepairConfirmDialog(
+                    original = repairDlg.original,
+                    repairedUrl = repairDlg.repairedUrl,
+                    reason = repairDlg.reason,
+                    onDismiss = { pendingLinkRepair = null },
+                    onOpen = {
+                        pendingLinkRepair = null
+                        loadInputInTab(currentTab(), repairDlg.repairedUrl, allowAutoRepair = false)
+                    }
+                )
+            }
+
             // JS alert / confirm / prompt Modal
             val jsDlg = pendingJsDialog
             if (jsDlg != null) {
@@ -5014,6 +5326,187 @@ class MainActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun PageLoadProgressBar(progress: Int, visible: Boolean) {
+        val animatedProgress by animateFloatAsState(
+            targetValue = (progress.coerceIn(8, 100)) / 100f,
+            animationSpec = tween(durationMillis = 260),
+            label = "pageLoadProgress"
+        )
+        AnimatedVisibility(
+            visible = visible,
+            enter = fadeIn(),
+            exit = fadeOut()
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 2.dp)
+                    .height(3.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.08f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(animatedProgress.coerceIn(0.04f, 1f))
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(
+                                    CinemaColors.glassTintColor,
+                                    CinemaColors.Cyan,
+                                    CinemaColors.Violet
+                                )
+                            )
+                        )
+                )
+            }
+        }
+    }
+
+    @Composable
+    private fun LinkRepairConfirmDialog(
+        original: String,
+        repairedUrl: String,
+        reason: String,
+        onOpen: () -> Unit,
+        onDismiss: () -> Unit
+    ) {
+        val shape = RoundedCornerShape(26.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xF2040812))
+                .clickable { onDismiss() },
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.glassBorderBrush(CinemaColors.Cyan), shape)
+                    .clickable(enabled = false) {}
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(9.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(CinemaColors.Cyan.copy(alpha = 0.16f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Link,
+                            contentDescription = null,
+                            tint = CinemaColors.Cyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Text(
+                        text = "Liên kết đã được sửa",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = "Kiểm tra kỹ liên kết đã giải mã trước khi mở. Liên kết lách luật (hxxp, [.]) có thể được tạo cố ý để gây hại.",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 18.sp
+                )
+                Text(
+                    text = "Nội dung ban đầu",
+                    color = CinemaColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CinemaColors.BgAmoled)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = original,
+                        color = CinemaColors.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Liên kết sau khi sửa",
+                    color = CinemaColors.TextMuted,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(CinemaColors.BgAmoled)
+                        .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(10.dp)
+                ) {
+                    Text(
+                        text = repairedUrl,
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 4,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Text(
+                    text = "Lý do: $reason",
+                    color = CinemaColors.TextMuted,
+                    fontSize = 11.sp
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White.copy(alpha = 0.08f))
+                            .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(15.dp))
+                            .clickable { onDismiss() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Hủy", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Brush.horizontalGradient(listOf(CinemaColors.glassTintColor, CinemaColors.Cyan)))
+                            .clickable { onOpen() }
+                            .padding(vertical = 12.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text("Mở liên kết", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+    }
+
+    @Composable
     private fun TopTurboBar(activeTab: BrowserTab) {
         var addressInput by androidx.compose.runtime.remember(activeTab.id, activeTab.url) {
             mutableStateOf(activeTab.url)
@@ -5021,7 +5514,7 @@ class MainActivity : ComponentActivity() {
         var isEditingAddress by androidx.compose.runtime.remember(activeTab.id) { mutableStateOf(false) }
         var omniboxSuggestions by androidx.compose.runtime.remember { mutableStateOf<List<OmniboxSuggestion>>(emptyList()) }
         val focusManager = LocalFocusManager.current
-        val isHttps = activeTab.url.startsWith("https://", ignoreCase = true)
+        val httpsVerified = activeTab.httpsVerified && !activeTab.isLoading && activeTab.loadError == null
         val cleanDomain = androidx.compose.runtime.remember(activeTab.url) {
             AdBlockEngine.extractBaseDomain(activeTab.url).ifBlank { activeTab.url }
         }
@@ -5076,14 +5569,14 @@ class MainActivity : ComponentActivity() {
                     GlassIconButton(
                         icon = when {
                             activeTab.isIncognito -> Icons.Rounded.Shield
-                            isHttps -> Icons.Rounded.Lock
+                            httpsVerified -> Icons.Rounded.Lock
                             else -> Icons.Rounded.LockOpen
                         },
-                        contentDescription = "Cài đặt trang web",
+                        contentDescription = if (httpsVerified) "Kết nối HTTPS hợp lệ" else "Chưa xác minh HTTPS",
                         size = 36,
                         tint = when {
                             activeTab.isIncognito -> CinemaColors.Violet
-                            isHttps -> CinemaColors.Emerald
+                            httpsVerified -> CinemaColors.Emerald
                             else -> CinemaColors.Gold
                         },
                         onClick = { showSiteSettingsSheet = true }
@@ -5483,6 +5976,8 @@ class MainActivity : ComponentActivity() {
         val focusManager = LocalFocusManager.current
         val activeTab = currentTab()
         val cardRadius = CinemaColors.glassCornerDp.dp
+        val context = LocalContext.current
+        val searchFocusRequester = androidx.compose.runtime.remember { FocusRequester() }
 
         LaunchedEffect(homeSearchQuery) {
             if (homeSearchQuery.trim().length < 2) {
@@ -5528,7 +6023,7 @@ class MainActivity : ComponentActivity() {
                         modifier = Modifier.size(15.dp)
                     )
                     Text(
-                        text = if (activeTab.isIncognito) "Ẩn danh" else "${privacyStats.adsBlocked + blockedAdsCount} đã chặn",
+                        text = if (activeTab.isIncognito) "Ẩn danh" else "${privacyStats.totalBlockedCount} đã chặn",
                         color = if (activeTab.isIncognito) CinemaColors.Violet else CinemaColors.Emerald,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold
@@ -5613,11 +6108,10 @@ class MainActivity : ComponentActivity() {
                         .border(1.dp, Color.White.copy(alpha = 0.30f), RoundedCornerShape(22.dp)),
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Public,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(32.dp)
+                    Image(
+                        painter = painterResource(R.drawable.ic_launcher_foreground),
+                        contentDescription = "XBrowser",
+                        modifier = Modifier.size(52.dp)
                     )
                 }
                 Text(
@@ -5647,10 +6141,14 @@ class MainActivity : ComponentActivity() {
                         .clip(RoundedCornerShape(29.dp))
                         .background(CinemaColors.glassCardBrush(elevated = true))
                         .border(
-                            1.dp,
-                            CinemaColors.glassBorderBrush(if (activeTab.isIncognito) CinemaColors.Violet else null),
+                            1.2.dp,
+                            CinemaColors.glassBorderBrush(if (activeTab.isIncognito) CinemaColors.Violet else CinemaColors.glassTintColor),
                             RoundedCornerShape(29.dp)
                         )
+                        .clickable(
+                            interactionSource = androidx.compose.runtime.remember { MutableInteractionSource() },
+                            indication = null
+                        ) { searchFocusRequester.requestFocus() }
                         .padding(start = 16.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -5690,7 +6188,9 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                             ),
-                            modifier = Modifier.fillMaxWidth()
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(searchFocusRequester)
                         )
                     }
                     GlassIconButton(
@@ -5709,9 +6209,9 @@ class MainActivity : ComponentActivity() {
                     GlassIconButton(
                         icon = if (homeSearchQuery.isNotBlank()) Icons.Rounded.ArrowForward else Icons.Rounded.QrCodeScanner,
                         contentDescription = if (homeSearchQuery.isNotBlank()) "Tìm kiếm" else "Quét mã QR",
-                        size = 40,
-                        tint = CinemaColors.glassTintColor,
-                        filled = true,
+                        size = 38,
+                        tint = if (homeSearchQuery.isNotBlank()) CinemaColors.glassTintColor else CinemaColors.TextPrimary,
+                        filled = homeSearchQuery.isNotBlank(),
                         onClick = {
                             triggerHaptic()
                             focusManager.clearFocus()
@@ -5767,54 +6267,6 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                HomeQuickAction(
-                    label = "Dấu trang",
-                    icon = Icons.Rounded.Bookmark,
-                    tint = CinemaColors.Cyan,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    triggerHaptic()
-                    refreshLibraryLists()
-                    libraryTabIndex = 0
-                    showLibrarySheet = true
-                }
-                HomeQuickAction(
-                    label = "Lịch sử",
-                    icon = Icons.Rounded.History,
-                    tint = CinemaColors.Violet,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    triggerHaptic()
-                    refreshLibraryLists()
-                    libraryTabIndex = 1
-                    showLibrarySheet = true
-                }
-                HomeQuickAction(
-                    label = "Tải xuống",
-                    icon = Icons.Rounded.Download,
-                    tint = CinemaColors.Emerald,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    triggerHaptic()
-                    refreshLibraryLists()
-                    libraryTabIndex = 2
-                    showLibrarySheet = true
-                }
-                HomeQuickAction(
-                    label = "Kho ẩn",
-                    icon = Icons.Rounded.Lock,
-                    tint = CinemaColors.Gold,
-                    modifier = Modifier.weight(1f)
-                ) {
-                    triggerHaptic()
-                    openVaultOverlay()
                 }
             }
 
@@ -5965,11 +6417,22 @@ class MainActivity : ComponentActivity() {
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height((rowsCount * 96).dp),
+                        .height((rowsCount * 106).dp),
                     userScrollEnabled = false
                 ) {
                     items(speedDials, key = { it.id }) { item ->
-                        val accent = Color(item.accentHex)
+                        val domain = FaviconLoader.hostOf(item.url)
+                        val accent = FaviconLoader.fallbackColor(domain.ifBlank { item.title })
+                        var favicon by androidx.compose.runtime.remember(item.url) {
+                            mutableStateOf(FaviconLoader.cached(context, domain))
+                        }
+                        LaunchedEffect(item.url) {
+                            if (favicon == null && domain.isNotBlank()) {
+                                val loaded = FaviconLoader.load(context, item.url)
+                                if (loaded != null) favicon = loaded
+                            }
+                        }
+                        val displayTitle = if (item.title.length > 20) item.title.take(18).trimEnd() + "…" else item.title
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(7.dp),
@@ -5989,12 +6452,25 @@ class MainActivity : ComponentActivity() {
                                         .border(1.dp, CinemaColors.glassBorderBrush(accent), RoundedCornerShape(19.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(
-                                        text = item.title.take(1).uppercase(),
-                                        color = accent,
-                                        fontSize = 21.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
+                                    val bmp = favicon
+                                    if (bmp != null) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = null,
+                                            contentScale = ContentScale.Crop,
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .padding(9.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                        )
+                                    } else {
+                                        Text(
+                                            text = item.title.take(1).uppercase(),
+                                            color = accent,
+                                            fontSize = 21.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
                                 }
                                 if (editShortcutsMode) {
                                     Box(
@@ -6014,11 +6490,12 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                             Text(
-                                text = item.title,
+                                text = displayTitle,
                                 color = CinemaColors.TextPrimary,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Medium,
-                                maxLines = 1,
+                                lineHeight = 13.sp,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 textAlign = TextAlign.Center
                             )
@@ -6070,8 +6547,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -6122,13 +6599,7 @@ class MainActivity : ComponentActivity() {
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        GlassIconButton(
-                            icon = Icons.Rounded.Close,
-                            contentDescription = "Đóng",
-                            size = 34,
-                            tint = CinemaColors.TextSecondary,
-                            onClick = onDismiss
-                        )
+                        SheetCloseButton(onClick = onDismiss)
                     }
 
                     Row(
@@ -6206,287 +6677,177 @@ class MainActivity : ComponentActivity() {
                 ) {
                     when (selectedSection) {
                         0 -> {
-                            // TAB 0: QUICK ACTIONS (Chrome-style clean grid + Google Account)
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(CinemaColors.SurfaceHigh)
-                                    .clickable {
-                                        showShieldSheet = false
-                                        showGoogleSyncSheet = true
-                                    }
-                                    .padding(horizontal = 13.dp, vertical = 11.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(11.dp)
-                            ) {
-                                val gInitial = when {
-                                    googleSyncProfile.displayName.isNotBlank() -> googleSyncProfile.displayName.first().uppercase()
-                                    googleSyncProfile.email.isNotBlank() -> googleSyncProfile.email.first().uppercase()
-                                    else -> "G"
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .size(36.dp)
-                                        .clip(CircleShape)
-                                        .background(if (googleSyncProfile.isSignedIn) Color(0xFF4285F4) else CinemaColors.BgAmoled),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = gInitial,
-                                        color = if (googleSyncProfile.isSignedIn) Color.White else Color(0xFF4285F4),
-                                        fontSize = 15.sp,
-                                        fontWeight = FontWeight.ExtraBold
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = if (googleSyncProfile.isSignedIn) {
-                                            googleSyncProfile.displayName.ifBlank { "Tài khoản Google" }
-                                        } else {
-                                            "Đăng nhập & Đồng bộ Google"
-                                        },
-                                        color = CinemaColors.TextPrimary,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = if (googleSyncProfile.isSignedIn) {
-                                            googleSyncProfile.email.ifBlank { "Đồng bộ: ${GoogleAccountSyncManager.formatSyncTime(googleSyncProfile.lastSyncAtMs)}" }
-                                        } else {
-                                            "Đồng bộ Dấu trang, Lịch sử, Add-on & gọi AI Gemini"
-                                        },
-                                        color = CinemaColors.TextSecondary,
-                                        fontSize = 11.sp,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Text(
-                                    text = "›",
-                                    color = CinemaColors.TextMuted,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
-
-                            val desktopNow = isDesktopModeEffective(activePageTab)
-                            val quickGrid: List<Pair<ImageVector, String>> = listOf(
-                                Icons.Rounded.Bookmark to "Dấu trang",
-                                Icons.Rounded.History to "Lịch sử",
-                                Icons.Rounded.Download to "Tải xuống",
-                                Icons.Rounded.Lock to "Kho Ẩn",
-                                Icons.Rounded.AutoAwesome to "AI Gemini",
-                                Icons.Rounded.QrCodeScanner to "Quét QR",
-                                Icons.Rounded.Link to "Sửa Link",
-                                (if (desktopNow) Icons.Rounded.PhoneAndroid else Icons.Rounded.DesktopWindows) to (if (desktopNow) "Bản ĐT" else "Bản PC"),
-                                Icons.Rounded.Search to "Tìm trang",
-                                Icons.Rounded.Translate to "Dịch VI",
-                                Icons.Rounded.VolumeUp to "Đọc báo",
-                                Icons.Rounded.CameraAlt to "Chụp trang"
-                            )
-                            val quickActions: List<() -> Unit> = listOf(
-                                {
-                                    refreshLibraryLists()
-                                    libraryTabIndex = 0
-                                    onDismiss()
-                                    showLibrarySheet = true
-                                },
-                                {
-                                    refreshLibraryLists()
-                                    libraryTabIndex = 1
-                                    onDismiss()
-                                    showLibrarySheet = true
-                                },
-                                {
-                                    refreshLibraryLists()
-                                    libraryTabIndex = 2
-                                    onDismiss()
-                                    showLibrarySheet = true
-                                },
-                                {
-                                    onDismiss()
-                                    openVaultOverlay()
-                                },
-                                {
-                                    onDismiss()
-                                    openGeminiAssistant()
-                                },
-                                {
-                                    onDismiss()
-                                    openQrScannerWithPermission()
-                                },
-                                {
-                                    onDismiss()
-                                    repairAndOpenClipboardLink()
-                                },
-                                {
-                                    onDismiss()
-                                    toggleDesktopSiteForTab(activePageTab)
-                                },
-                                {
-                                    onDismiss()
-                                    if (!activePageTab.isHomePage) showFindBar = true
-                                    else showTransientStatus("Hãy mở trang web trước")
-                                },
-                                {
-                                    onDismiss()
-                                    translateCurrentPageToVietnamese(activePageTab)
-                                },
-                                {
-                                    onDismiss()
-                                    startReadAloudActivePage()
-                                },
-                                {
-                                    onDismiss()
-                                    captureFullPageScreenshotToVault()
-                                }
-                            )
-
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                quickGrid.chunked(4).forEachIndexed { rowIndex, rowItems ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            if (!activePageTab.isHomePage) {
+                                val bookmarked = bookmarksList.any { it.url == activePageTab.url }
+                                val pageActions: List<Triple<ImageVector, String, () -> Unit>> = listOf(
+                                    Triple(
+                                        Icons.Rounded.Bookmark,
+                                        if (bookmarked) "Bỏ dấu trang" else "Thêm dấu trang"
                                     ) {
-                                        rowItems.forEachIndexed { colIndex, (icon, label) ->
-                                            val action = quickActions[rowIndex * 4 + colIndex]
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(16.dp))
-                                                    .background(CinemaColors.glassCardBrush(elevated = true))
-                                                    .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(16.dp))
-                                                    .clickable {
+                                        toggleBookmarkForTab(activePageTab)
+                                    },
+                                    Triple(Icons.Rounded.GTranslate, "Dịch") {
+                                        onDismiss()
+                                        translateCurrentPageToVietnamese(activePageTab)
+                                    },
+                                    Triple(Icons.Rounded.FindInPage, "Tìm trong trang") {
+                                        onDismiss()
+                                        showFindBar = true
+                                    },
+                                    Triple(Icons.Rounded.DesktopWindows, "Bản PC") {
+                                        onDismiss()
+                                        toggleDesktopSiteForTab(activePageTab)
+                                    },
+                                    Triple(Icons.Rounded.MenuBook, "Chế độ đọc") {
+                                        onDismiss()
+                                        runVideoJs(activePageTab, AdBlockEngine.buildReaderModeJs())
+                                    },
+                                    Triple(Icons.Rounded.CameraAlt, "Chụp trang") {
+                                        onDismiss()
+                                        captureFullPageScreenshotToVault()
+                                    },
+                                    Triple(Icons.Rounded.PictureAsPdf, "Lưu PDF") {
+                                        onDismiss()
+                                        printOrSavePdf(activePageTab)
+                                    },
+                                    Triple(Icons.Rounded.Security, "Quyền trang") {
+                                        onDismiss()
+                                        showSiteSettingsSheet = true
+                                    }
+                                )
+                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(
+                                        text = "Trang hiện tại",
+                                        color = CinemaColors.TextSecondary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    pageActions.chunked(4).forEach { rowItems ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            rowItems.forEach { (icon, label, action) ->
+                                                HomeQuickAction(
+                                                    label = label,
+                                                    icon = icon,
+                                                    tint = if (label == "Bỏ dấu trang") CinemaColors.Gold else CinemaColors.glassTintColor,
+                                                    modifier = Modifier.weight(1f),
+                                                    onClick = {
                                                         triggerHaptic()
                                                         action()
                                                     }
-                                                    .padding(vertical = 11.dp, horizontal = 4.dp),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = icon,
-                                                    contentDescription = null,
-                                                    tint = CinemaColors.glassTintColor,
-                                                    modifier = Modifier.size(19.dp)
-                                                )
-                                                Text(
-                                                    text = label,
-                                                    color = CinemaColors.TextPrimary,
-                                                    fontSize = 10.sp,
-                                                    fontWeight = FontWeight.Medium,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
                                                 )
                                             }
                                         }
                                     }
+                                }
+                            }
+
+                            if (!googleSyncProfile.isSignedIn && !googleBannerDismissed) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(52.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(CinemaColors.glassCardBrush(elevated = true))
+                                        .border(1.dp, CinemaColors.glassBorderBrush(), RoundedCornerShape(16.dp))
+                                        .clickable {
+                                            showShieldSheet = false
+                                            showGoogleSyncSheet = true
+                                        }
+                                        .padding(start = 12.dp, end = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFF1D4ED8)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = "G",
+                                            color = Color.White,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Text(
+                                        text = "Đăng nhập & đồng bộ Google",
+                                        color = CinemaColors.TextPrimary,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = CinemaColors.TextMuted,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(2.dp))
+                                    GlassIconButton(
+                                        icon = Icons.Rounded.Close,
+                                        contentDescription = "Đóng banner đăng nhập",
+                                        size = 34,
+                                        tint = CinemaColors.TextSecondary,
+                                        onClick = {
+                                            googleBannerDismissed = true
+                                            saveCommercialUiPrefs()
+                                        }
+                                    )
                                 }
                             }
 
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                listOf(
-                                    Triple(Icons.Rounded.Key, "Mật khẩu", CinemaColors.Gold) to { openPasswordVaultOverlay() },
-                                    Triple(Icons.Rounded.PrivacyTip, "Riêng tư", CinemaColors.Emerald) to { openPrivacyDashboard() },
-                                    Triple(Icons.Rounded.Speed, "Tốc độ", CinemaColors.Cyan) to {
-                                        onDismiss()
-                                        showSpeedTestSheet = true
-                                    }
-                                ).forEach { (meta, action) ->
-                                    val (icon, title, accent) = meta
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(accent.copy(alpha = 0.12f))
-                                            .border(1.dp, accent.copy(alpha = 0.25f), RoundedCornerShape(14.dp))
-                                            .clickable {
-                                                triggerHaptic()
-                                                action()
-                                            }
-                                            .padding(vertical = 10.dp, horizontal = 8.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            imageVector = icon,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                        Spacer(modifier = Modifier.width(5.dp))
-                                        Text(
-                                            text = title,
-                                            color = accent,
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                            }
-
-                            // Current Page Actions (only shown when actually viewing a website)
-                            if (!activePageTab.isHomePage) {
-                                Text(
-                                    text = "TRANG HIỆN TẠI",
-                                    color = CinemaColors.TextMuted,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                HomeQuickAction(
+                                    label = "Dấu trang",
+                                    icon = Icons.Rounded.Bookmark,
+                                    tint = CinemaColors.Cyan,
+                                    modifier = Modifier.weight(1f)
                                 ) {
-                                    val isBookmarked = bookmarksList.any { it.url == activePageTab.url }
-                                    listOf(
-                                        (if (isBookmarked) "★ Đã lưu" else "☆ Lưu trang") to {
-                                            toggleBookmarkForTab(activePageTab)
-                                        },
-                                        "🛡️ Quyền trang" to {
-                                            onDismiss()
-                                            showSiteSettingsSheet = true
-                                        },
-                                        "📖 Đọc sạch" to {
-                                            onDismiss()
-                                            runVideoJs(activePageTab, AdBlockEngine.buildReaderModeJs())
-                                        },
-                                        "🖨️ Lưu PDF" to {
-                                            onDismiss()
-                                            printOrSavePdf(activePageTab)
-                                        },
-                                        "📤 Chia sẻ" to {
-                                            onDismiss()
-                                            sharePage(activePageTab.title, activePageTab.url)
-                                        },
-                                        "📌 Ghim" to {
-                                            onDismiss()
-                                            pinUrlToHomeSpeedDial(activePageTab.title, activePageTab.url)
-                                        }
-                                    ).forEach { (title, action) ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(11.dp))
-                                                .background(CinemaColors.SurfaceHigh)
-                                                .clickable { action() }
-                                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                text = title,
-                                                color = CinemaColors.TextPrimary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Medium
-                                            )
-                                        }
-                                    }
+                                    refreshLibraryLists()
+                                    libraryTabIndex = 0
+                                    onDismiss()
+                                    showLibrarySheet = true
+                                }
+                                HomeQuickAction(
+                                    label = "Lịch sử",
+                                    icon = Icons.Rounded.History,
+                                    tint = CinemaColors.Violet,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    refreshLibraryLists()
+                                    libraryTabIndex = 1
+                                    onDismiss()
+                                    showLibrarySheet = true
+                                }
+                                HomeQuickAction(
+                                    label = "Tải xuống",
+                                    icon = Icons.Rounded.Download,
+                                    tint = CinemaColors.Emerald,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    refreshLibraryLists()
+                                    libraryTabIndex = 2
+                                    onDismiss()
+                                    showLibrarySheet = true
+                                }
+                                HomeQuickAction(
+                                    label = "Kho ẩn",
+                                    icon = Icons.Rounded.Lock,
+                                    tint = CinemaColors.Gold,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    onDismiss()
+                                    openVaultOverlay()
                                 }
                             }
                         }
@@ -6494,7 +6855,7 @@ class MainActivity : ComponentActivity() {
                         1 -> {
                             // TAB 1: PRIVACY & SECURITY
                             Text(
-                                text = "CHẶN QUẢNG CÁO & BẢO VỆ WEB",
+                                text = "Chặn quảng cáo & bảo vệ web",
                                 color = CinemaColors.TextMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -6508,7 +6869,7 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 ShieldToggleRow(
-                                    title = "▶️ Chặn Quảng Cáo YouTube",
+                                    title = "Chặn quảng cáo YouTube",
                                     subtitle = "Cắt quảng cáo video & banner tài trợ trên YouTube",
                                     checked = youtubeAdBlockEnabled
                                 ) { enabled ->
@@ -6519,8 +6880,8 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🛡️ Chặn Quảng Cáo & VAST Video",
-                                    subtitle = "Đã chặn $blockedAdsCount quảng cáo • ABPVN ($dynamicFilterCount miền)",
+                                    title = "Chặn quảng cáo & VAST video",
+                                    subtitle = "Đã chặn ${privacyStats.adsBlocked} quảng cáo • bộ lọc $dynamicFilterCount tên miền",
                                     checked = adBlockEnabled
                                 ) { enabled ->
                                     adBlockEnabled = enabled
@@ -6528,7 +6889,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🚫 Khóa Tab Lạ & Chống Nhảy Trang",
+                                    title = "Khóa tab lạ & chống nhảy trang",
                                     subtitle = "Đã khóa $blockedPopupsCount popup / chuyển hướng lạ",
                                     checked = strictTabLock
                                 ) { enabled ->
@@ -6540,7 +6901,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🚨 Chống Lừa Đảo & SSL Guard",
+                                    title = "Chống lừa đảo & bảo vệ SSL",
                                     subtitle = "Cảnh báo giả mạo ngân hàng, Punycode & lỗi SSL",
                                     checked = antiPhishingEnabled
                                 ) { enabled ->
@@ -6549,7 +6910,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🧹 Clean URL (Xóa Mã Theo Dõi)",
+                                    title = "Clean URL (xóa mã theo dõi)",
                                     subtitle = "Tự cắt fbclid, gclid, utm_*, si khi mở & chia sẻ",
                                     checked = cleanUrlEnabled
                                 ) { enabled ->
@@ -6558,7 +6919,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🔗 Tự Sửa Link Lách Luật",
+                                    title = "Tự sửa liên kết lách luật",
                                     subtitle = "Tự sửa [.], 'chấm com', hxxp, Base64 & link bọc",
                                     checked = smartLinkRepairEnabled
                                 ) { enabled ->
@@ -6567,7 +6928,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🔒 Tự Động Nâng Cấp HTTPS",
+                                    title = "Tự động nâng cấp HTTPS",
                                     subtitle = "Ưu tiên kết nối mã hóa an toàn",
                                     checked = autoHttpsUpgradeEnabled
                                 ) { enabled ->
@@ -6576,7 +6937,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🥷 Chống Lộ Dấu WebView (Engine+ Stealth)",
+                                    title = "Chống lộ dấu WebView (Engine+ Stealth)",
                                     subtitle = "Giả lập Chrome Client Hints thật & ẩn dấu WebView ngay từ document_start",
                                     checked = antiWebViewStealthEnabled
                                 ) { enabled ->
@@ -6586,7 +6947,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🧬 Khiên Chống Fingerprint (Canvas/WebGL)",
+                                    title = "Khiên chống fingerprint (Canvas/WebGL)",
                                     subtitle = "Nhiễu hóa thông minh Canvas & GPU WebGL chống định danh theo dõi",
                                     checked = fingerprintShieldEnabled
                                 ) { enabled ->
@@ -6609,7 +6970,7 @@ class MainActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("🌐 DNS Bảo Mật (DoH Thực)", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("DNS bảo mật (DoH thực)", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             text = "${dnsBoostProvider.label} • Cache ${dohSnap.cacheHits} • ${dohSnap.avgLatencyMs}ms",
                                             color = CinemaColors.TextSecondary,
@@ -6621,7 +6982,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Text(
-                                text = "RIÊNG TƯ & SINH TRẮC HỌC",
+                                text = "Riêng tư & sinh trắc học",
                                 color = CinemaColors.TextMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -6635,7 +6996,7 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 ShieldToggleRow(
-                                    title = "👆 Khóa Vân Tay Kho Ẩn",
+                                    title = "Khóa vân tay kho ẩn",
                                     subtitle = "Mở Kho Ẩn bằng sinh trắc học 1 chạm",
                                     checked = biometricVaultEnabled
                                 ) { enabled ->
@@ -6644,7 +7005,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🕵️ Khóa Tab Ẩn Danh Khi Rời App",
+                                    title = "Khóa tab ẩn danh khi rời ứng dụng",
                                     subtitle = "Hỏi vân tay/khuôn mặt khi quay lại tab Ẩn danh",
                                     checked = biometricIncognitoLockEnabled
                                 ) { enabled ->
@@ -6654,7 +7015,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🔐 Mã Hóa Kho Ẩn AES-256-GCM",
+                                    title = "Mã hóa kho ẩn AES-256-GCM",
                                     subtitle = "Mã hóa tệp mới lưu vào Kho Ẩn bằng AndroidKeyStore",
                                     checked = vaultAes256Enabled
                                 ) { enabled ->
@@ -6663,7 +7024,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "👁️ Che Đa Nhiệm (FLAG_SECURE)",
+                                    title = "Che đa nhiệm (FLAG_SECURE)",
                                     subtitle = "Ẩn nội dung khi vuốt đa nhiệm & chặn chụp màn hình",
                                     checked = flagSecureEnabled
                                 ) { enabled ->
@@ -6673,7 +7034,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🔥 Tự Xóa Cookie Khi Thoát App",
+                                    title = "Tự xóa cookie khi thoát ứng dụng",
                                     subtitle = "Tắt để giữ đăng nhập Google/YouTube",
                                     checked = wipeOnExitEnabled
                                 ) { enabled ->
@@ -6692,7 +7053,7 @@ class MainActivity : ComponentActivity() {
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
-                                    text = "🔥 Đốt Sạch Dấu Vết Phiên Này",
+                                    text = "Đốt sạch dấu vết phiên này",
                                     color = CinemaColors.Crimson,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.Bold
@@ -6703,7 +7064,7 @@ class MainActivity : ComponentActivity() {
                         2 -> {
                             // TAB 2: APPEARANCE, LIQUID GLASS & CHROME ADD-ONS
                             Text(
-                                text = "CHỦ ĐỀ MÀU SẮC",
+                                text = "Chủ đề màu sắc",
                                 color = CinemaColors.TextMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -6756,7 +7117,7 @@ class MainActivity : ComponentActivity() {
                             }
 
                             Text(
-                                text = "KÍNH LỎNG & BỐ CỤC",
+                                text = "Kính lỏng & bố cục",
                                 color = CinemaColors.TextMuted,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold
@@ -6770,7 +7131,7 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 ShieldToggleRow(
-                                    title = "💎 Hiệu Ứng Kính Lỏng",
+                                    title = "Hiệu ứng kính lỏng",
                                     subtitle = "Bề mặt trong mờ & ánh sáng viền dịu mắt",
                                     checked = CinemaColors.liquidGlassEnabled
                                 ) { enabled ->
@@ -6852,17 +7213,71 @@ class MainActivity : ComponentActivity() {
                                     }
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
-                                ShieldToggleRow(
-                                    title = "⬇️ Thanh Địa Chỉ Ở Dưới (1 Tay)",
-                                    subtitle = "Đưa thanh địa chỉ xuống dưới tiện bấm ngón cái",
-                                    checked = bottomAddressBarEnabled
-                                ) { enabled ->
-                                    bottomAddressBarEnabled = enabled
-                                    saveCommercialUiPrefs()
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                                        Text(
+                                            text = "Vị trí thanh địa chỉ",
+                                            color = CinemaColors.TextPrimary,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        Text(
+                                            text = "Tự thu khi cuộn xuống, hiện lại khi cuộn lên",
+                                            color = CinemaColors.TextSecondary,
+                                            fontSize = 11.sp
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color.White.copy(alpha = 0.07f))
+                                            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(14.dp))
+                                            .padding(3.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        listOf(false to "Trên", true to "Dưới").forEach { (isBottom, label) ->
+                                            val selected = bottomAddressBarEnabled == isBottom
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(11.dp))
+                                                    .background(
+                                                        if (selected) {
+                                                            Brush.verticalGradient(
+                                                                listOf(
+                                                                    Color.White.copy(alpha = 0.18f),
+                                                                    Color.White.copy(alpha = 0.06f)
+                                                                )
+                                                            )
+                                                        } else {
+                                                            Brush.verticalGradient(
+                                                                listOf(Color.Transparent, Color.Transparent)
+                                                            )
+                                                        }
+                                                    )
+                                                    .clickable {
+                                                        bottomAddressBarEnabled = isBottom
+                                                        saveCommercialUiPrefs()
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    color = if (selected) CinemaColors.TextPrimary else CinemaColors.TextSecondary,
+                                                    fontSize = 11.sp,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                                                )
+                                            }
+                                        }
+                                    }
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🌙 Nền Tối Cho Trang Web",
+                                    title = "Nền tối cho trang web",
                                     subtitle = "Làm dịu nền sáng ban đêm, giữ nguyên màu video",
                                     checked = webNightModeEnabled
                                 ) { enabled ->
@@ -6876,7 +7291,7 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("🔤 Cỡ Chữ Trang Web", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Cỡ chữ trang web", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -6912,7 +7327,7 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("🇻🇳 Gõ Tiếng Việt", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Gõ tiếng Việt", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         VietnameseImeMode.entries.forEach { mode ->
                                             val sel = vietnameseImeMode == mode
@@ -6935,7 +7350,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "📳 Rung Phản Hồi Xúc Giác",
+                                    title = "Rung phản hồi xúc giác",
                                     subtitle = "Rung nhẹ tinh tế khi chuyển tab & kéo tải lại",
                                     checked = hapticsEnabled
                                 ) { enabled ->
@@ -6959,7 +7374,7 @@ class MainActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("🧩 Tiện Ích Mở Rộng (Add-on Chrome)", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Tiện ích mở rộng (Chrome add-on)", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         text = "${installedAddons.count { it.enabled }}/${installedAddons.size} tiện ích đang bật • Cài từ Chrome Web Store / .crx",
                                         color = CinemaColors.TextSecondary,
@@ -6972,6 +7387,84 @@ class MainActivity : ComponentActivity() {
 
                         else -> {
                             // TAB 3: ENGINE+ CORE, DOWNLOADS, VIDEO & SYSTEM TOOLS
+                            Text(
+                                text = "Công cụ nhanh",
+                                color = CinemaColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(CinemaColors.SurfaceHigh)
+                                    .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                            ) {
+                                ShieldToggleRow(
+                                    title = "Hiện nút AI Gemini",
+                                    subtitle = if (googleSyncProfile.isSignedIn) {
+                                        "Hiển thị nút AI Gemini trên thanh địa chỉ và trang chủ"
+                                    } else {
+                                        "Cần đăng nhập Google"
+                                    },
+                                    checked = googleSyncProfile.geminiAiEnabled,
+                                    enabled = googleSyncProfile.isSignedIn
+                                ) { enabled ->
+                                    updateGoogleSyncProfile(googleSyncProfile.copy(geminiAiEnabled = enabled))
+                                }
+                            }
+                            val toolActions: List<Triple<ImageVector, String, () -> Unit>> = listOf(
+                                Triple(Icons.Rounded.AutoAwesome, "AI Gemini") {
+                                    onDismiss()
+                                    openGeminiAssistant()
+                                },
+                                Triple(Icons.Rounded.QrCodeScanner, "Quét QR") {
+                                    onDismiss()
+                                    openQrScannerWithPermission()
+                                },
+                                Triple(Icons.Rounded.Link, "Sửa liên kết") {
+                                    onDismiss()
+                                    repairAndOpenClipboardLink()
+                                },
+                                Triple(Icons.Rounded.Key, "Mật khẩu") {
+                                    onDismiss()
+                                    openPasswordVaultOverlay()
+                                },
+                                Triple(Icons.Rounded.PrivacyTip, "Quyền riêng tư") {
+                                    onDismiss()
+                                    openPrivacyDashboard()
+                                },
+                                Triple(Icons.Rounded.Speed, "Đo tốc độ mạng") {
+                                    onDismiss()
+                                    showSpeedTestSheet = true
+                                }
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                toolActions.chunked(4).forEach { rowItems ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowItems.forEach { (icon, label, action) ->
+                                            HomeQuickAction(
+                                                label = label,
+                                                icon = icon,
+                                                tint = CinemaColors.glassTintColor,
+                                                modifier = Modifier.weight(1f),
+                                                onClick = {
+                                                    triggerHaptic()
+                                                    action()
+                                                }
+                                            )
+                                        }
+                                        repeat(4 - rowItems.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
                             val dohDiag = DoHResolverEngine.snapshot()
                             val docStartOk = EnginePlusStealthCore.isDocumentStartSupported()
                             Column(
@@ -6983,13 +7476,13 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Text(
-                                    text = "⚡ LÕI XBROWSER ENGINE+ v7.0",
+                                    text = "Lõi XBrowser Engine+ v7.0",
                                     color = CinemaColors.Cyan,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "document_start: ${if (docStartOk) "✅ Hoạt động" else "Chế độ tương thích"} • ExoPlayer Media3: ✅ Sẵn sàng",
+                                    text = "document_start: ${if (docStartOk) "Hoạt động" else "Chế độ tương thích"} • ExoPlayer Media3: Sẵn sàng",
                                     color = CinemaColors.TextPrimary,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium
@@ -7015,7 +7508,7 @@ class MainActivity : ComponentActivity() {
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Text("🌐 Trình Duyệt Mặc Định", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Trình duyệt mặc định", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                     Text(
                                         text = if (isDefaultBrowserState) "Đang mở mọi liên kết hệ thống" else "Đặt XBrowser làm trình duyệt chính",
                                         color = CinemaColors.TextSecondary,
@@ -7023,7 +7516,7 @@ class MainActivity : ComponentActivity() {
                                     )
                                 }
                                 Text(
-                                    text = if (isDefaultBrowserState) "✅ Đã đặt" else "Đặt ›",
+                                    text = if (isDefaultBrowserState) "Đã đặt" else "Đặt ›",
                                     color = if (isDefaultBrowserState) CinemaColors.Emerald else CinemaColors.Cyan,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold
@@ -7044,7 +7537,7 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("🚀 Tải Siêu Phân Luồng", color = CinemaColors.Flame, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text("Tải siêu phân luồng", color = CinemaColors.Flame, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                     Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                         DownloadThreadProfile.entries.forEach { prof ->
                                             val active = downloadThreadProfile == prof
@@ -7113,7 +7606,7 @@ class MainActivity : ComponentActivity() {
                                             .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text("⬇️ Tải (${downloadThreadProfile.threads}L)", color = CinemaColors.Flame, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Tải (${downloadThreadProfile.threads}L)", color = CinemaColors.Flame, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Box(
                                         modifier = Modifier
@@ -7127,7 +7620,7 @@ class MainActivity : ComponentActivity() {
                                             .padding(vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text("🔒 Kho Ẩn", color = CinemaColors.Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                        Text("Kho ẩn", color = CinemaColors.Emerald, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                     }
                                     Box(
                                         modifier = Modifier
@@ -7145,7 +7638,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "📌 Đính Kèm Thanh Tải Trên Màn Hình",
+                                    title = "Đính kèm thanh tải trên màn hình",
                                     subtitle = "Ghim cố định thanh tải nhanh trên thanh điều hướng",
                                     checked = pinnedDownloadBarEnabled
                                 ) { enabled ->
@@ -7169,7 +7662,7 @@ class MainActivity : ComponentActivity() {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 ShieldToggleRow(
-                                    title = "📌 Nút Điều Khiển Nổi Trên Video",
+                                    title = "Nút điều khiển nổi trên video",
                                     subtitle = "Hiện nút Tải nhanh, PiP và 2x góc khung video",
                                     checked = floatingVideoPinEnabled
                                 ) { enabled ->
@@ -7198,7 +7691,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🇨🇳 Phụ Đề Song Ngữ Trung – Việt Pro",
+                                    title = "Phụ đề song ngữ Trung – Việt Pro",
                                     subtitle = "${subtitleDisplayMode.label} • Pinyin, cỡ chữ ${subtitleFontSizePx}px & nạp .srt/.vtt",
                                     checked = bilingualSubtitlesEnabled
                                 ) { enabled ->
@@ -7217,7 +7710,7 @@ class MainActivity : ComponentActivity() {
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text("⚙️ Tùy chỉnh Pinyin, cỡ chữ & nạp file .srt/.vtt", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Tùy chỉnh pinyin, cỡ chữ & nạp file .srt/.vtt", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                                     Text("Mở ›", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
@@ -7228,8 +7721,8 @@ class MainActivity : ComponentActivity() {
                                 ) { enabled -> saveToPrivateVault = enabled }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "❄️ Tiết Kiệm RAM (Tab Freezer)",
-                                    subtitle = "Tự đóng băng tab nền ít dùng",
+                                    title = "Tự đóng băng tab nền",
+                                    subtitle = "Giảm bộ nhớ dùng khi mở nhiều tab",
                                     checked = tabFreezerEnabled
                                 ) { enabled ->
                                     tabFreezerEnabled = enabled
@@ -7237,7 +7730,7 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🖥 Luôn Mở Trang Máy Tính (PC)",
+                                    title = "Luôn mở trang máy tính (PC)",
                                     subtitle = "Mặc định dùng giao diện Chrome Desktop 1280px",
                                     checked = desktopModeGlobal
                                 ) { enabled -> toggleGlobalDesktopMode(enabled) }
@@ -7285,7 +7778,7 @@ class MainActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text("🌙 Hẹn Giờ Ngủ", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                        Text("Hẹn giờ ngủ", color = CinemaColors.TextPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                                         Text(
                                             if (sleepRemainingSec > 0) "Còn ${formatDuration(sleepRemainingSec)}" else sleepTimerOption.label,
                                             color = CinemaColors.TextSecondary,
@@ -7368,8 +7861,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -7384,7 +7877,7 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Quản Lý Tab (${tabs.size})",
+                        text = "Quản lý tab (${tabs.size})",
                         color = CinemaColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
@@ -7430,20 +7923,13 @@ class MainActivity : ComponentActivity() {
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         ) {
                             Text(
-                                text = "🕵️ Ẩn Danh",
+                                text = "Ẩn danh",
                                 color = CinemaColors.Violet,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold
                             )
                         }
-                        Text(
-                            text = "Đóng",
-                            color = CinemaColors.TextSecondary,
-                            fontSize = 13.sp,
-                            modifier = Modifier
-                                .clickable { onDismiss() }
-                                .padding(6.dp)
-                        )
+                        SheetCloseButton(onClick = onDismiss)
                     }
                 }
 
@@ -7663,8 +8149,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -7680,7 +8166,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Column {
                         Text(
-                            text = "🔄 Kiểm Tra Cập Nhật",
+                            text = "Kiểm tra cập nhật",
                             color = CinemaColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
@@ -7691,15 +8177,7 @@ class MainActivity : ComponentActivity() {
                             fontSize = 11.sp
                         )
                     }
-                    Text(
-                        text = "Đóng",
-                        color = CinemaColors.Cyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(4.dp)
-                    )
+                    SheetCloseButton(onClick = onDismiss)
                 }
 
                 HorizontalDivider(color = CinemaColors.Border)
@@ -7966,6 +8444,7 @@ class MainActivity : ComponentActivity() {
         title: String,
         subtitle: String,
         checked: Boolean,
+        enabled: Boolean = true,
         onCheckedChange: (Boolean) -> Unit
     ) {
         Row(
@@ -7980,20 +8459,21 @@ class MainActivity : ComponentActivity() {
             ) {
                 Text(
                     text = title,
-                    color = CinemaColors.TextPrimary,
+                    color = if (enabled) CinemaColors.TextPrimary else CinemaColors.TextMuted,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
                     text = subtitle,
-                    color = CinemaColors.TextSecondary,
+                    color = if (enabled) CinemaColors.TextSecondary else CinemaColors.TextMuted,
                     fontSize = 11.sp,
                     lineHeight = 15.sp
                 )
             }
             Switch(
-                checked = checked,
+                checked = checked && enabled,
                 onCheckedChange = onCheckedChange,
+                enabled = enabled,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = CinemaColors.Emerald,
@@ -8105,8 +8585,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -8122,7 +8602,7 @@ class MainActivity : ComponentActivity() {
                 ) {
                     Column {
                         Text(
-                            text = "🚀 Nguồn Video & Bung Iframe",
+                            text = "Nguồn video & bung iframe",
                             color = CinemaColors.TextPrimary,
                             fontSize = 16.sp,
                             fontWeight = FontWeight.Bold
@@ -8133,15 +8613,7 @@ class MainActivity : ComponentActivity() {
                             fontSize = 11.sp
                         )
                     }
-                    Text(
-                        text = "Đóng",
-                        color = CinemaColors.Cyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(4.dp)
-                    )
+                    SheetCloseButton(onClick = onDismiss)
                 }
 
                 HorizontalDivider(color = CinemaColors.Border)
@@ -8561,8 +9033,10 @@ class MainActivity : ComponentActivity() {
         var newPinText by androidx.compose.runtime.remember { mutableStateOf("") }
         var editingItem by androidx.compose.runtime.remember { mutableStateOf<VaultMediaItem?>(null) }
         var renameText by androidx.compose.runtime.remember { mutableStateOf("") }
+        var showWipeConfirm by androidx.compose.runtime.remember { mutableStateOf(false) }
 
         val savedPin = PrivateVaultManager.getVaultPin(this@MainActivity)
+        val needsPinSetup = !vaultUnlocked && savedPin.isEmpty()
         val filteredVault = vaultItems.filter {
             when (vaultFilter) {
                 1 -> it.kind == VaultFileKind.PDF
@@ -8588,8 +9062,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -8598,78 +9072,79 @@ class MainActivity : ComponentActivity() {
                     .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
+                SheetHeader(
+                    title = "Kho ẩn (${vaultItems.size} tệp • ${formatByteSize(totalSize)})",
+                    subtitle = "Mở trực tiếp PDF, ảnh, video, tài liệu và tệp tin",
+                    icon = Icons.Rounded.Lock,
+                    onClose = onDismiss
+                )
+
+                HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.5f))
+
+                if (!vaultUnlocked) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(CinemaColors.SurfaceHigh)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(18.dp))
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(CinemaColors.Emerald.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = CinemaColors.Emerald,
+                                modifier = Modifier.size(24.dp)
+                            )
+                        }
                         Text(
-                            text = "📁 Kho Ẩn Tích Hợp (${vaultItems.size} • ${formatByteSize(totalSize)})",
+                            text = if (needsPinSetup) "Đặt mã PIN cho Kho ẩn" else "Mở khoá Kho ẩn",
                             color = CinemaColors.TextPrimary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "Mở trực tiếp PDF, Ảnh, Video, Tài liệu & File kín (.nomedia)",
+                            text = if (needsPinSetup) {
+                                "Lần đầu mở Kho ẩn cần đặt mã PIN 4 số hoặc dùng vân tay để bảo vệ tệp."
+                            } else {
+                                "Nhập mã PIN 4 số hoặc xác thực vân tay/khuôn mặt."
+                            },
                             color = CinemaColors.TextSecondary,
-                            fontSize = 11.sp
-                        )
-                    }
-                    Text(
-                        text = "Đóng",
-                        color = CinemaColors.Cyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(4.dp)
-                    )
-                }
-
-                HorizontalDivider(color = CinemaColors.Border)
-
-                if (!vaultUnlocked && (savedPin.isNotEmpty() || biometricVaultEnabled)) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(CinemaColors.BgAmoled)
-                            .border(1.dp, CinemaColors.Emerald.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                            .padding(16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        Text(
-                            text = "🔒 Mở Khóa Kho Ẩn (Vân Tay / PIN 4 Số)",
-                            color = CinemaColors.TextPrimary,
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center
                         )
                         if (BiometricAuthHelper.isBiometricAvailable(this@MainActivity)) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(CinemaColors.Cyan.copy(alpha = 0.18f))
-                                    .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(11.dp))
-                                    .clickable {
-                                        BiometricAuthHelper.authenticate(
-                                            activity = this@MainActivity,
-                                            title = "Mở Khóa Kho Ẩn XBrowser",
-                                            subtitle = "Xác thực vân tay hoặc khuôn mặt",
-                                            onSuccess = { vaultUnlocked = true },
-                                            onError = { msg -> showTransientStatus("⚠️ $msg") }
-                                        )
-                                    }
-                                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                            ) {
-                                Text(
-                                    text = "👆 Mở Khóa Bằng Vân Tay / Khuôn Mặt",
-                                    color = CinemaColors.Cyan,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            SecondaryActionButton(
+                                text = "Dùng vân tay / khuôn mặt",
+                                icon = Icons.Rounded.LockOpen,
+                                onClick = {
+                                    BiometricAuthHelper.authenticate(
+                                        activity = this@MainActivity,
+                                        title = "Mở Kho ẩn XBrowser",
+                                        subtitle = "Xác thực vân tay hoặc khuôn mặt",
+                                        onSuccess = {
+                                            if (needsPinSetup) {
+                                                biometricVaultEnabled = true
+                                                saveCommercialUiPrefs()
+                                                showTransientStatus("Đã bật mở khoá Kho ẩn bằng sinh trắc học")
+                                            }
+                                            vaultUnlocked = true
+                                        },
+                                        onError = { msg -> showTransientStatus(msg) }
+                                    )
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             repeat(4) { idx ->
@@ -8677,7 +9152,7 @@ class MainActivity : ComponentActivity() {
                                     modifier = Modifier
                                         .size(40.dp)
                                         .clip(RoundedCornerShape(10.dp))
-                                        .background(CinemaColors.SurfaceHigh)
+                                        .background(CinemaColors.Surface)
                                         .border(
                                             1.dp,
                                             if (idx < pinInput.length) CinemaColors.Emerald else CinemaColors.Border,
@@ -8701,10 +9176,10 @@ class MainActivity : ComponentActivity() {
                                     r.forEach { key ->
                                         Box(
                                             modifier = Modifier
-                                                .size(width = 68.dp, height = 42.dp)
-                                                .clip(RoundedCornerShape(10.dp))
-                                                .background(CinemaColors.SurfaceHigh)
-                                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(10.dp))
+                                                .size(width = 68.dp, height = 44.dp)
+                                                .clip(RoundedCornerShape(11.dp))
+                                                .background(CinemaColors.Surface)
+                                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(11.dp))
                                                 .clickable {
                                                     when (key) {
                                                         "C" -> pinInput = ""
@@ -8712,12 +9187,17 @@ class MainActivity : ComponentActivity() {
                                                         else -> if (pinInput.length < 4) {
                                                             pinInput += key
                                                             if (pinInput.length == 4) {
-                                                                if (PrivateVaultManager.verifyVaultPin(this@MainActivity, pinInput)) {
+                                                                if (needsPinSetup) {
+                                                                    PrivateVaultManager.setVaultPin(this@MainActivity, pinInput)
+                                                                    pinInput = ""
+                                                                    vaultUnlocked = true
+                                                                    showTransientStatus("Đã đặt mã PIN cho Kho ẩn")
+                                                                } else if (PrivateVaultManager.verifyVaultPin(this@MainActivity, pinInput)) {
                                                                     vaultUnlocked = true
                                                                     pinInput = ""
                                                                 } else {
                                                                     pinInput = ""
-                                                                    showTransientStatus("❌ Sai mã PIN Kho Ẩn!")
+                                                                    showTransientStatus("Sai mã PIN Kho ẩn")
                                                                 }
                                                             }
                                                         }
@@ -8735,60 +9215,66 @@ class MainActivity : ComponentActivity() {
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(CinemaColors.Emerald.copy(alpha = 0.18f))
-                                .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
-                                .clickable {
-                                    vaultImportLauncher.launch(arrayOf("*/*"))
-                                }
-                                .padding(vertical = 8.dp, horizontal = 10.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        PrimaryActionButton(
+                            text = "Thêm tệp",
+                            icon = Icons.Rounded.Add,
+                            onClick = { vaultImportLauncher.launch(arrayOf("*/*")) },
+                            modifier = Modifier.weight(1f)
+                        )
+                        SecondaryActionButton(
+                            text = if (savedPin.isEmpty()) "Đặt PIN" else "Đổi PIN",
+                            icon = Icons.Rounded.Lock,
+                            onClick = { showPinSetup = !showPinSetup },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CinemaColors.SurfaceHigh)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text(
-                                text = "➕ Thêm PDF / Ảnh / File / Video",
-                                color = CinemaColors.Emerald,
+                                text = "Mã hoá tệp",
+                                color = CinemaColors.TextPrimary,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = "Mã hoá tệp trong Kho ẩn bằng khoá của thiết bị",
+                                color = CinemaColors.TextSecondary,
                                 fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
+                                lineHeight = 15.sp
                             )
                         }
-                        Text(
-                            text = if (savedPin.isEmpty()) "🔑 Đặt PIN" else "🔓 Đổi PIN",
-                            color = CinemaColors.Gold,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(CinemaColors.Gold.copy(alpha = 0.14f))
-                                .border(1.dp, CinemaColors.Gold.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                .clickable { showPinSetup = !showPinSetup }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                        )
-                        Text(
-                            text = "🔐 AES",
-                            color = if (vaultAes256Enabled) CinemaColors.Cyan else CinemaColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (vaultAes256Enabled) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
-                                .border(1.dp, if (vaultAes256Enabled) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    vaultAes256Enabled = true
-                                    VaultCryptoEngine.setVaultEncryptionEnabled(this@MainActivity, true)
+                        Switch(
+                            checked = vaultAes256Enabled,
+                            onCheckedChange = { enabled ->
+                                vaultAes256Enabled = enabled
+                                VaultCryptoEngine.setVaultEncryptionEnabled(this@MainActivity, enabled)
+                                if (enabled) {
                                     lifecycleScope.launch {
                                         val encrypted = PrivateVaultManager.encryptAllVaultItems(this@MainActivity)
                                         refreshVaultItems()
-                                        showTransientStatus("🔐 Đã bật AES-256-GCM & mã hóa $encrypted tệp Kho Ẩn!")
+                                        showTransientStatus("Đã bật mã hoá tệp, mã hoá $encrypted tệp")
                                     }
                                 }
-                                .padding(horizontal = 9.dp, vertical = 8.dp)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = Color.White,
+                                checkedTrackColor = CinemaColors.Cyan,
+                                uncheckedThumbColor = CinemaColors.TextSecondary,
+                                uncheckedTrackColor = CinemaColors.BgAmoled
+                            )
                         )
                     }
 
@@ -8801,23 +9287,23 @@ class MainActivity : ComponentActivity() {
                     ) {
                         listOf(
                             0 to "Tất cả",
-                            1 to "📄 PDF",
-                            2 to "🖼 Ảnh",
-                            3 to "🎬 Video",
-                            4 to "📁 File"
+                            1 to "PDF",
+                            2 to "Ảnh",
+                            3 to "Video",
+                            4 to "Tệp"
                         ).forEach { (idx, label) ->
                             val active = vaultFilter == idx
                             Text(
                                 text = label,
-                                color = if (active) CinemaColors.Cyan else CinemaColors.TextSecondary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
+                                color = if (active) CinemaColors.TextPrimary else CinemaColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(9.dp))
-                                    .background(if (active) CinemaColors.Cyan.copy(alpha = 0.16f) else CinemaColors.BgAmoled)
-                                    .border(1.dp, if (active) CinemaColors.Cyan else CinemaColors.Border, RoundedCornerShape(9.dp))
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) CinemaColors.glassTintColor.copy(alpha = 0.22f) else CinemaColors.SurfaceHigh)
+                                    .border(1.dp, if (active) CinemaColors.glassTintColor.copy(alpha = 0.5f) else CinemaColors.Border, RoundedCornerShape(12.dp))
                                     .clickable { vaultFilter = idx }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                                    .padding(horizontal = 14.dp, vertical = 8.dp)
                             )
                         }
                     }
@@ -8942,7 +9428,7 @@ class MainActivity : ComponentActivity() {
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
-                                text = "Không có tệp nào trong mục này.\nBấm \"➕ Thêm PDF / Ảnh / File / Video\" hoặc tải từ web vào Kho Ẩn để xem trực tiếp tại đây.",
+                                text = "Không có tệp nào trong mục này.\nBấm \"Thêm tệp\" hoặc tải từ web vào Kho ẩn để xem trực tiếp tại đây.",
                                 color = CinemaColors.TextSecondary,
                                 fontSize = 12.sp,
                                 textAlign = TextAlign.Center,
@@ -8968,10 +9454,28 @@ class MainActivity : ComponentActivity() {
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(
-                                        text = item.kind.icon,
-                                        fontSize = 18.sp
-                                    )
+                                    val kindIcon = when (item.kind) {
+                                        VaultFileKind.PDF -> Icons.Rounded.PictureAsPdf
+                                        VaultFileKind.IMAGE -> Icons.Rounded.CameraAlt
+                                        VaultFileKind.VIDEO -> Icons.Rounded.PlayArrow
+                                        VaultFileKind.AUDIO -> Icons.Rounded.VolumeUp
+                                        VaultFileKind.TEXT -> Icons.Rounded.MenuBook
+                                        VaultFileKind.ARCHIVE, VaultFileKind.OTHER -> Icons.Rounded.Download
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(38.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(CinemaColors.SurfaceHigh),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = kindIcon,
+                                            contentDescription = item.kind.label,
+                                            tint = CinemaColors.glassTintColor,
+                                            modifier = Modifier.size(19.dp)
+                                        )
+                                    }
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = item.name,
@@ -8982,31 +9486,33 @@ class MainActivity : ComponentActivity() {
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(
-                                            text = "${item.kind.label}${if (item.isEncrypted) " • 🔐 AES-256" else ""} • ${formatByteSize(item.sizeBytes)}",
-                                            color = CinemaColors.TextMuted,
+                                            text = "${item.kind.label}${if (item.isEncrypted) " • Đã mã hoá" else ""} • ${formatByteSize(item.sizeBytes)}",
+                                            color = CinemaColors.TextSecondary,
                                             fontSize = 10.sp
                                         )
                                     }
-                                    Text(
-                                        text = "✎",
-                                        color = CinemaColors.TextSecondary,
-                                        fontSize = 12.sp,
+                                    Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .background(CinemaColors.SurfaceHigh)
                                             .clickable {
                                                 editingItem = item
                                                 renameText = item.name.substringBeforeLast('.')
-                                            }
-                                            .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    )
-                                    Text(
-                                        text = "Xuất",
-                                        color = CinemaColors.Cyan,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Edit,
+                                            contentDescription = "Đổi tên ${item.name}",
+                                            tint = CinemaColors.TextSecondary,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
                                             .background(CinemaColors.SurfaceHigh)
                                             .clickable {
                                                 val ok = PrivateVaultManager.exportToDownloads(this@MainActivity, item)
@@ -9014,47 +9520,110 @@ class MainActivity : ComponentActivity() {
                                                     if (ok) "Đã xuất ra Thư viện / Download/XBrowserTurbo"
                                                     else "Không thể xuất tệp"
                                                 )
-                                            }
-                                            .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    )
-                                    Text(
-                                        text = "✕",
-                                        color = CinemaColors.Crimson,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Download,
+                                            contentDescription = "Xuất ${item.name}",
+                                            tint = CinemaColors.Cyan,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
+                                    Box(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(CinemaColors.Crimson.copy(alpha = 0.16f))
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(CinemaColors.Crimson.copy(alpha = 0.14f))
                                             .clickable {
                                                 PrivateVaultManager.deleteItem(item)
                                                 refreshVaultItems()
-                                            }
-                                            .padding(horizontal = 7.dp, vertical = 5.dp)
-                                    )
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DeleteOutline,
+                                            contentDescription = "Xoá ${item.name}",
+                                            tint = CinemaColors.Crimson,
+                                            modifier = Modifier.size(17.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(CinemaColors.Crimson.copy(alpha = 0.18f))
-                                .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
-                                .clickable {
-                                    PrivateVaultManager.wipeVault(this@MainActivity)
-                                    refreshVaultItems()
-                                    showTransientStatus("🔥 Đã xóa sạch toàn bộ Kho Ẩn!")
-                                }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                        SecondaryActionButton(
+                            text = "Xoá toàn bộ Kho ẩn",
+                            icon = Icons.Rounded.DeleteOutline,
+                            onClick = { showWipeConfirm = true },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
+            }
+
+            if (showWipeConfirm) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xCC040812))
+                        .clickable { showWipeConfirm = false },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .padding(horizontal = 22.dp)
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(CinemaColors.Surface)
+                            .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.55f), RoundedCornerShape(24.dp))
+                            .clickable(enabled = false) {}
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Xoá toàn bộ Kho ẩn?",
+                            color = CinemaColors.TextPrimary,
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Xoá vĩnh viễn tất cả tệp đã lưu trong Kho ẩn. Không thể hoàn tác.",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp
+                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = "🗑 Xóa Sạch Toàn Bộ Kho Ẩn",
-                                color = CinemaColors.Crimson,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                            SecondaryActionButton(
+                                text = "Hủy",
+                                onClick = { showWipeConfirm = false },
+                                modifier = Modifier.weight(1f)
                             )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(Color(0xFF991B1B))
+                                    .clickable {
+                                        showWipeConfirm = false
+                                        PrivateVaultManager.wipeVault(this@MainActivity)
+                                        refreshVaultItems()
+                                        showTransientStatus("Đã xoá sạch toàn bộ Kho ẩn")
+                                    }
+                                    .padding(horizontal = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Xoá hết",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
@@ -9235,8 +9804,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -9252,20 +9821,12 @@ class MainActivity : ComponentActivity() {
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "🎨 Giao Diện & 🧩 Add-on Chrome",
+                        text = "Giao diện & tiện ích",
                         color = CinemaColors.TextPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Bold
                     )
-                    Text(
-                        text = "Đóng",
-                        color = CinemaColors.Cyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(4.dp)
-                    )
+                    SheetCloseButton(onClick = onDismiss)
                 }
 
                 HorizontalDivider(color = CinemaColors.Border)
@@ -10176,8 +10737,8 @@ class MainActivity : ComponentActivity() {
                     .background(
                         Brush.verticalGradient(
                             listOf(
-                                CinemaColors.Surface.copy(alpha = 0.98f),
-                                CinemaColors.BgAmoled.copy(alpha = 0.98f)
+                                CinemaColors.Surface,
+                                CinemaColors.BgAmoled
                             )
                         )
                     )
@@ -10208,13 +10769,7 @@ class MainActivity : ComponentActivity() {
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    GlassIconButton(
-                        icon = Icons.Rounded.Close,
-                        contentDescription = "Đóng",
-                        size = 32,
-                        tint = CinemaColors.TextSecondary,
-                        onClick = onDismiss
-                    )
+                    SheetCloseButton(onClick = onDismiss)
                 }
 
                 // 3 Tabs: Bookmarks / History / Downloads
@@ -10947,17 +11502,7 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Text("🌐 Mic Hệ Thống", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(CinemaColors.BgAmoled)
-                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(11.dp))
-                            .clickable { onDismiss() }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text("Đóng", color = CinemaColors.TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
-                    }
+                    SheetCloseButton(onClick = onDismiss)
                 }
             }
         }
@@ -10973,18 +11518,38 @@ class MainActivity : ComponentActivity() {
         val isRunning = snapshot.phase == SpeedTestPhase.PING ||
             snapshot.phase == SpeedTestPhase.DOWNLOAD ||
             snapshot.phase == SpeedTestPhase.UPLOAD
-
+        val context = LocalContext.current
+        val isMetered = androidx.compose.runtime.remember {
+            runCatching {
+                val cm = context.getSystemService(ConnectivityManager::class.java)
+                val caps = cm?.getNetworkCapabilities(cm.activeNetwork)
+                caps != null &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+            }.getOrDefault(false)
+        }
         val displayMbps = when (snapshot.phase) {
-            SpeedTestPhase.DOWNLOAD -> snapshot.downloadMbps
-            SpeedTestPhase.UPLOAD -> snapshot.uploadMbps
+            SpeedTestPhase.DOWNLOAD -> snapshot.liveMbps.takeIf { it > 0.0 } ?: snapshot.downloadMbps
+            SpeedTestPhase.UPLOAD -> snapshot.liveMbps.takeIf { it > 0.0 } ?: snapshot.uploadMbps
             SpeedTestPhase.DONE -> snapshot.downloadMbps
             else -> snapshot.liveMbps
         }
+        val hasReading = isRunning && displayMbps > 0.0 ||
+            snapshot.phase == SpeedTestPhase.DONE && snapshot.downloadMbps > 0.0
+        val mbpsText = if (hasReading) NetworkSpeedTester.formatMbps(displayMbps) else "—"
+        val progressLabel = when (snapshot.phase) {
+            SpeedTestPhase.IDLE -> "Sẵn sàng"
+            SpeedTestPhase.PING -> "Đang đo ping"
+            SpeedTestPhase.DOWNLOAD -> "Đang đo tải xuống"
+            SpeedTestPhase.UPLOAD -> "Đang đo tải lên"
+            SpeedTestPhase.DONE -> "Hoàn tất"
+        }
+        val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xAA000000))
+                .background(Color(0xCC040812))
                 .clickable { onDismiss() }
         ) {
             Column(
@@ -10992,60 +11557,60 @@ class MainActivity : ComponentActivity() {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(top = 64.dp)
-                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .background(CinemaColors.glassCardBrush(elevated = true))
-                    .border(
-                        1.dp,
-                        CinemaColors.glassBorderBrush(),
-                        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-                    )
+                    .clip(sheetShape)
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.glassBorderBrush(), sheetShape)
                     .clickable(enabled = false) {}
                     .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
+                    .padding(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column {
-                        Text(
-                            text = "⚡ Đo Tốc Độ Mạng",
-                            color = CinemaColors.TextPrimary,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold
+                SheetHeader(
+                    title = "Đo tốc độ mạng",
+                    subtitle = "Máy chủ: ${snapshot.serverLabel}",
+                    icon = Icons.Rounded.Speed,
+                    onClose = onDismiss
+                )
+
+                if (isMetered) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(CinemaColors.SurfaceHigh)
+                            .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Info,
+                            contentDescription = null,
+                            tint = CinemaColors.Gold,
+                            modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "Máy chủ: ${snapshot.serverLabel}",
+                            text = "Đang dùng dữ liệu di động — đo tốc độ sẽ tiêu tốn dữ liệu.",
                             color = CinemaColors.TextSecondary,
-                            fontSize = 11.sp
+                            fontSize = 12.sp,
+                            lineHeight = 17.sp,
+                            modifier = Modifier.weight(1f)
                         )
                     }
-                    Text(
-                        text = "Đóng",
-                        color = CinemaColors.Cyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(4.dp)
-                    )
                 }
 
-                // Live Big Speed Gauge Card
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
-                        .background(CinemaColors.BgAmoled.copy(alpha = 0.72f))
-                        .border(1.dp, CinemaColors.Cyan.copy(alpha = 0.4f), RoundedCornerShape(20.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(20.dp))
                         .padding(vertical = 20.dp, horizontal = 16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
-                        text = snapshot.phase.label,
+                        text = progressLabel,
                         color = if (isRunning) CinemaColors.Cyan else CinemaColors.TextSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold
@@ -11055,38 +11620,51 @@ class MainActivity : ComponentActivity() {
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = NetworkSpeedTester.formatMbps(displayMbps),
+                            text = mbpsText,
                             color = CinemaColors.TextPrimary,
                             fontSize = 44.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                         Text(
                             text = "Mbps",
-                            color = CinemaColors.Cyan,
+                            color = CinemaColors.TextSecondary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(bottom = 8.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Tiến trình đo",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                        Text(
+                            text = "${(snapshot.progress.coerceIn(0f, 1f) * 100).toInt()}%",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Medium
                         )
                     }
                     LinearProgressIndicator(
                         progress = { snapshot.progress.coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(6.dp)
+                            .height(7.dp)
                             .clip(RoundedCornerShape(99.dp)),
-                        color = when (snapshot.phase) {
-                            SpeedTestPhase.UPLOAD -> CinemaColors.Violet
-                            SpeedTestPhase.DONE -> CinemaColors.Emerald
-                            else -> CinemaColors.Cyan
-                        },
-                        trackColor = CinemaColors.SurfaceHigh
+                        color = if (snapshot.phase == SpeedTestPhase.DONE) CinemaColors.Emerald else CinemaColors.Cyan,
+                        trackColor = CinemaColors.BgAmoled
                     )
                     if (!snapshot.error.isNullOrBlank()) {
                         Text(
-                            text = "⚠️ ${snapshot.error}",
+                            text = snapshot.error,
                             color = CinemaColors.Crimson,
                             fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.Center
                         )
                     } else if (snapshot.downloadMbps > 0.0) {
                         Text(
@@ -11098,24 +11676,23 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                // 4 Metric Tiles (Ping / Jitter / Download / Upload)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val metrics = listOf(
-                        Triple("Ping", if (snapshot.pingMs > 0) "${snapshot.pingMs} ms" else "--", CinemaColors.Gold),
-                        Triple("Jitter", if (snapshot.pingMs > 0) "${snapshot.jitterMs} ms" else "--", CinemaColors.Cyan),
-                        Triple("↓ Tải xuống", if (snapshot.downloadMbps > 0.0) "${NetworkSpeedTester.formatMbps(snapshot.downloadMbps)}" else "--", CinemaColors.Emerald),
-                        Triple("↑ Tải lên", if (snapshot.uploadMbps > 0.0) "${NetworkSpeedTester.formatMbps(snapshot.uploadMbps)}" else "--", CinemaColors.Violet)
+                        "Ping" to if (snapshot.pingMs > 0) "${snapshot.pingMs} ms" else "—",
+                        "Jitter" to if (snapshot.pingMs > 0) "${snapshot.jitterMs} ms" else "—",
+                        "Tải xuống" to if (snapshot.downloadMbps > 0.0) NetworkSpeedTester.formatMbps(snapshot.downloadMbps) else "—",
+                        "Tải lên" to if (snapshot.uploadMbps > 0.0) NetworkSpeedTester.formatMbps(snapshot.uploadMbps) else "—"
                     )
-                    metrics.forEach { (label, value, accent) ->
+                    metrics.forEach { (label, value) ->
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(CinemaColors.SurfaceHigh)
-                                .border(1.dp, accent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
+                                .border(1.dp, CinemaColors.Border, RoundedCornerShape(14.dp))
                                 .padding(vertical = 10.dp, horizontal = 6.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -11129,7 +11706,7 @@ class MainActivity : ComponentActivity() {
                             )
                             Text(
                                 text = value,
-                                color = accent,
+                                color = CinemaColors.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.ExtraBold,
                                 maxLines = 1
@@ -11137,30 +11714,26 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
+                Text(
+                    text = "Ping là độ trễ mạng; Jitter là độ dao động độ trễ. Số càng nhỏ càng ổn định.",
+                    color = CinemaColors.TextSecondary,
+                    fontSize = 11.sp,
+                    lineHeight = 16.sp
+                )
 
-                // Action Button
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            if (isRunning) CinemaColors.Crimson.copy(alpha = 0.2f)
-                            else CinemaColors.Cyan.copy(alpha = 0.22f)
-                        )
-                        .border(
-                            1.dp,
-                            if (isRunning) CinemaColors.Crimson else CinemaColors.Cyan,
-                            RoundedCornerShape(14.dp)
-                        )
-                        .clickable { if (isRunning) onStop() else onStart() }
-                        .padding(vertical = 13.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isRunning) "⏹ Dừng Đo" else if (snapshot.phase == SpeedTestPhase.DONE) "🔄 Đo Lại Tốc Độ" else "🚀 Bắt Đầu Đo Tốc Độ",
-                        color = if (isRunning) CinemaColors.Crimson else CinemaColors.Cyan,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.ExtraBold
+                if (isRunning) {
+                    SecondaryActionButton(
+                        text = "Dừng đo",
+                        icon = Icons.Rounded.Stop,
+                        onClick = onStop,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                } else {
+                    PrimaryActionButton(
+                        text = if (snapshot.phase == SpeedTestPhase.DONE) "Đo lại" else "Bắt đầu đo",
+                        icon = Icons.Rounded.Speed,
+                        onClick = onStart,
+                        modifier = Modifier.fillMaxWidth()
                     )
                 }
             }
@@ -11185,11 +11758,13 @@ class MainActivity : ComponentActivity() {
             profile.email.isNotBlank() -> profile.email.first().uppercase()
             else -> "G"
         }
+        val sheetShape = RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp)
+        val loginNote = if (profile.isSignedIn) "" else " • Cần đăng nhập"
 
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color(0xAA000000))
+                .background(Color(0xCC040812))
                 .clickable { onDismiss() }
         ) {
             Column(
@@ -11197,49 +11772,29 @@ class MainActivity : ComponentActivity() {
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
                     .padding(top = 52.dp)
-                    .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                    .background(CinemaColors.glassCardBrush(elevated = true))
-                    .border(
-                        1.dp,
-                        CinemaColors.glassBorderBrush(Color(0xFF4285F4)),
-                        RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp)
-                    )
+                    .clip(sheetShape)
+                    .background(CinemaColors.Surface)
+                    .border(1.dp, CinemaColors.glassBorderBrush(), sheetShape)
                     .clickable(enabled = false) {}
                     .verticalScroll(rememberScrollState())
                     .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "☁️ Đồng Bộ Tài Khoản Google",
-                        color = CinemaColors.TextPrimary,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold
-                    )
-                    Text(
-                        text = "Đóng",
-                        color = CinemaColors.Cyan,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clickable { onDismiss() }
-                            .padding(4.dp)
-                    )
-                }
+                SheetHeader(
+                    title = "Tài khoản Google",
+                    subtitle = "Đăng nhập Google để dùng Gmail, YouTube, Drive và sao lưu dữ liệu",
+                    icon = Icons.Rounded.Person,
+                    onClose = onDismiss
+                )
 
-                // Account Profile Header
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(CinemaColors.BgAmoled.copy(alpha = 0.72f))
-                        .border(1.dp, Color(0xFF4285F4).copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(18.dp))
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -11248,16 +11803,16 @@ class MainActivity : ComponentActivity() {
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(46.dp)
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(if (profile.isSignedIn) Color(0xFF4285F4) else CinemaColors.SurfaceHigh)
-                                .border(1.5.dp, Color(0xFF60A5FA), CircleShape),
+                                .background(if (profile.isSignedIn) Color(0xFF1D4ED8) else CinemaColors.Surface)
+                                .border(1.dp, CinemaColors.Border, CircleShape),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 text = initial,
-                                color = if (profile.isSignedIn) Color.White else Color(0xFF4285F4),
-                                fontSize = 20.sp,
+                                color = Color.White,
+                                fontSize = 18.sp,
                                 fontWeight = FontWeight.ExtraBold
                             )
                         }
@@ -11274,192 +11829,166 @@ class MainActivity : ComponentActivity() {
                             )
                             Text(
                                 text = if (profile.isSignedIn) {
-                                    profile.email.ifBlank { "Phiên Google đang hoạt động (YouTube, Gmail, Drive)" }
+                                    profile.email.ifBlank { "Đã kết nối tài khoản" }
                                 } else {
-                                    "Đăng nhập an toàn không lỗi 403 để dùng YouTube, Gmail, Drive & đồng bộ dữ liệu"
+                                    "Đăng nhập Google để dùng Gmail, YouTube, Drive"
                                 },
                                 color = CinemaColors.TextSecondary,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp
                             )
                         }
                     }
 
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(Color(0xFF4285F4).copy(alpha = 0.22f))
-                                .border(1.dp, Color(0xFF4285F4), RoundedCornerShape(11.dp))
-                                .clickable { onSignIn() }
-                                .padding(vertical = 10.dp),
-                            contentAlignment = Alignment.Center
+                    if (!profile.isSignedIn) {
+                        PrimaryActionButton(
+                            text = "Đăng nhập Google",
+                            icon = Icons.Rounded.Person,
+                            onClick = onSignIn,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Text(
-                                text = if (profile.isSignedIn) "🔁 Đổi / Mở Tài Khoản" else "🔐 Đăng Nhập Google",
-                                color = Color(0xFF93C5FD),
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
+                            SecondaryActionButton(
+                                text = "Đổi tài khoản",
+                                onClick = onSignIn,
+                                modifier = Modifier.weight(1f)
                             )
-                        }
-                        if (profile.isSignedIn) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(CinemaColors.Crimson.copy(alpha = 0.16f))
-                                    .border(1.dp, CinemaColors.Crimson.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
-                                    .clickable { onSignOut() }
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "Đăng xuất",
-                                    color = CinemaColors.Crimson,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold
-                                )
-                            }
+                            SecondaryActionButton(
+                                text = "Đăng xuất",
+                                onClick = onSignOut,
+                                modifier = Modifier.weight(1f)
+                            )
                         }
                     }
                 }
 
-                // Google Drive Cloud Backup & Sync Actions
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
+                        .clip(RoundedCornerShape(18.dp))
                         .background(CinemaColors.SurfaceHigh)
-                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(16.dp))
-                        .padding(13.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(18.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
-                        text = "☁️ ĐỒNG BỘ DỮ LIỆU QUA GOOGLE DRIVE / TỆP",
-                        color = CinemaColors.TextSecondary,
-                        fontSize = 11.sp,
+                        text = "Sao lưu & đồng bộ tệp Drive",
+                        color = CinemaColors.TextPrimary,
+                        fontSize = 14.sp,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (profile.linkedSyncLabel.isNotBlank()) {
-                            "Đã liên kết: ${profile.linkedSyncLabel} • Lần cuối: ${GoogleAccountSyncManager.formatSyncTime(profile.lastSyncAtMs)}"
+                            "Tệp đã liên kết: ${profile.linkedSyncLabel} • Lần cuối: ${GoogleAccountSyncManager.formatSyncTime(profile.lastSyncAtMs)}"
                         } else {
-                            "Chọn Google Drive ngay trong trình chọn tệp Android để đồng bộ dữ liệu trình duyệt sang mọi thiết bị."
+                            "Chọn một tệp trên Google Drive để sao lưu dữ liệu trình duyệt."
                         },
                         color = CinemaColors.TextSecondary,
-                        fontSize = 11.sp
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(CinemaColors.Emerald.copy(alpha = 0.2f))
-                                .border(1.dp, CinemaColors.Emerald, RoundedCornerShape(11.dp))
-                                .clickable(enabled = !isSyncing) { onSyncNow() }
-                                .padding(vertical = 10.dp, horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isSyncing) "⏳ Đang đồng bộ..." else "🔄 Đồng bộ ngay",
-                                color = CinemaColors.Emerald,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(CinemaColors.Cyan.copy(alpha = 0.16f))
-                                .border(1.dp, CinemaColors.Cyan, RoundedCornerShape(11.dp))
-                                .clickable(enabled = !isSyncing) { onChooseDriveTarget() }
-                                .padding(vertical = 10.dp, horizontal = 6.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = "☁️ Chọn Google Drive",
-                                color = CinemaColors.Cyan,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(CinemaColors.BgAmoled)
-                            .border(1.dp, CinemaColors.Violet.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
-                            .clickable(enabled = !isSyncing) { onRestoreOrImport() }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "📥 Khôi Phục Từ Google Drive (.json) / Nhập Dấu Trang Chrome (.html)",
-                            color = CinemaColors.Violet,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
+                        SecondaryActionButton(
+                            text = if (isSyncing) "Đang đồng bộ..." else "Đồng bộ ngay",
+                            icon = Icons.Rounded.Sync,
+                            enabled = profile.isSignedIn && !isSyncing,
+                            onClick = onSyncNow,
+                            modifier = Modifier.weight(1f)
+                        )
+                        SecondaryActionButton(
+                            text = "Chọn tệp Drive",
+                            icon = Icons.Rounded.Cloud,
+                            enabled = profile.isSignedIn && !isSyncing,
+                            onClick = onChooseDriveTarget,
+                            modifier = Modifier.weight(1f)
                         )
                     }
+                    if (!profile.isSignedIn) {
+                        Text(
+                            text = "Cần đăng nhập Google để đồng bộ tệp Drive.",
+                            color = CinemaColors.TextSecondary,
+                            fontSize = 11.sp
+                        )
+                    }
+                    SecondaryActionButton(
+                        text = "Khôi phục từ Drive hoặc nhập dấu trang Chrome",
+                        icon = Icons.Rounded.Download,
+                        enabled = !isSyncing,
+                        onClick = onRestoreOrImport,
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
-                // Sync Scope Toggles
                 Text(
-                    text = "MỤC DỮ LIỆU ĐỒNG BỘ",
+                    text = "Dữ liệu đồng bộ",
                     color = CinemaColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
-                ShieldToggleRow(
-                    title = "✨ Gọi Nhanh AI Gemini Khi Đăng Nhập Google",
-                    subtitle = "Tự hiển thị nút ✨ Gemini trên thanh địa chỉ & Trang chủ để hỏi/tóm tắt trang tức thì",
-                    checked = profile.geminiAiEnabled
-                ) { onUpdateProfile(profile.copy(geminiAiEnabled = it)) }
-                ShieldToggleRow(
-                    title = "⚡ Tự Động Đồng Bộ Khi Thay Đổi",
-                    subtitle = "Tự cập nhật tệp Google Drive đã liên kết khi lưu dấu trang hoặc lối tắt",
-                    checked = profile.autoSyncEnabled
-                ) { onUpdateProfile(profile.copy(autoSyncEnabled = it)) }
-                ShieldToggleRow(
-                    title = "★ Dấu Trang (Bookmarks)",
-                    subtitle = "Đồng bộ toàn bộ trang yêu thích & dấu trang đã nhập từ Chrome",
-                    checked = profile.syncBookmarks
-                ) { onUpdateProfile(profile.copy(syncBookmarks = it)) }
-                ShieldToggleRow(
-                    title = "📌 Lối Tắt Trang Chủ (Speed Dials)",
-                    subtitle = "Giữ nguyên lưới lối tắt cá nhân trên mọi thiết bị",
-                    checked = profile.syncSpeedDials
-                ) { onUpdateProfile(profile.copy(syncSpeedDials = it)) }
-                ShieldToggleRow(
-                    title = "🕒 Lịch Sử Duyệt Web (Tab Thường)",
-                    subtitle = "Đồng bộ tối đa 250 trang truy cập gần nhất",
-                    checked = profile.syncHistory
-                ) { onUpdateProfile(profile.copy(syncHistory = it)) }
-                ShieldToggleRow(
-                    title = "🧩 Add-on Google Chrome",
-                    subtitle = "Đồng bộ danh sách tiện ích Chrome đã cài & trạng thái bật/tắt",
-                    checked = profile.syncAddons
-                ) { onUpdateProfile(profile.copy(syncAddons = it)) }
-                ShieldToggleRow(
-                    title = "💎 Giao Diện Kính Lỏng & Cài Đặt",
-                    subtitle = "Đồng bộ chủ đề Kính Lỏng, chặn QC YouTube, chế độ PC & bộ gõ Tiếng Việt",
-                    checked = profile.syncSettings
-                ) { onUpdateProfile(profile.copy(syncSettings = it)) }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(CinemaColors.SurfaceHigh)
+                        .border(1.dp, CinemaColors.Border, RoundedCornerShape(18.dp))
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ShieldToggleRow(
+                        title = "Tự động đồng bộ khi thay đổi",
+                        subtitle = "Tự cập nhật tệp Drive đã liên kết khi lưu dấu trang hoặc lối tắt$loginNote",
+                        checked = profile.autoSyncEnabled,
+                        enabled = profile.isSignedIn
+                    ) { onUpdateProfile(profile.copy(autoSyncEnabled = it)) }
+                    HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                    ShieldToggleRow(
+                        title = "Dấu trang",
+                        subtitle = "Đồng bộ trang yêu thích và dấu trang đã nhập từ Chrome$loginNote",
+                        checked = profile.syncBookmarks,
+                        enabled = profile.isSignedIn
+                    ) { onUpdateProfile(profile.copy(syncBookmarks = it)) }
+                    HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                    ShieldToggleRow(
+                        title = "Lối tắt trang chủ",
+                        subtitle = "Giữ lưới lối tắt cá nhân trên mọi thiết bị$loginNote",
+                        checked = profile.syncSpeedDials,
+                        enabled = profile.isSignedIn
+                    ) { onUpdateProfile(profile.copy(syncSpeedDials = it)) }
+                    HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                    ShieldToggleRow(
+                        title = "Lịch sử duyệt web",
+                        subtitle = "Đồng bộ tối đa 250 trang truy cập gần nhất$loginNote",
+                        checked = profile.syncHistory,
+                        enabled = profile.isSignedIn
+                    ) { onUpdateProfile(profile.copy(syncHistory = it)) }
+                    HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                    ShieldToggleRow(
+                        title = "Tiện ích Chrome",
+                        subtitle = "Đồng bộ danh sách tiện ích đã cài và trạng thái bật/tắt$loginNote",
+                        checked = profile.syncAddons,
+                        enabled = profile.isSignedIn
+                    ) { onUpdateProfile(profile.copy(syncAddons = it)) }
+                    HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
+                    ShieldToggleRow(
+                        title = "Giao diện và cài đặt",
+                        subtitle = "Đồng bộ chủ đề, chặn quảng cáo YouTube, chế độ PC và bộ gõ tiếng Việt$loginNote",
+                        checked = profile.syncSettings,
+                        enabled = profile.isSignedIn
+                    ) { onUpdateProfile(profile.copy(syncSettings = it)) }
+                }
 
-                // Quick Google Services
                 Text(
-                    text = "TIỆN ÍCH TÀI KHOẢN GOOGLE",
+                    text = "Tiện ích Google",
                     color = CinemaColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Row(
                     modifier = Modifier
@@ -11468,39 +11997,21 @@ class MainActivity : ComponentActivity() {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     val googleLinks = listOf(
-                        "✨ Gọi AI Gemini" to "__OPEN_GEMINI__",
-                        "🔑 Mật khẩu Google" to GoogleAccountSyncManager.GOOGLE_PASSWORDS_URL,
-                        "☁️ Google Drive" to GoogleAccountSyncManager.GOOGLE_DRIVE_URL,
-                        "🕒 Hoạt động Google" to GoogleAccountSyncManager.GOOGLE_ACTIVITY_URL,
-                        "⚙️ Quản lý Tài khoản" to GoogleAccountSyncManager.GOOGLE_ACCOUNT_URL
+                        "Mở AI Gemini" to "__OPEN_GEMINI__",
+                        "Mật khẩu Google" to GoogleAccountSyncManager.GOOGLE_PASSWORDS_URL,
+                        "Google Drive" to GoogleAccountSyncManager.GOOGLE_DRIVE_URL,
+                        "Hoạt động Google" to GoogleAccountSyncManager.GOOGLE_ACTIVITY_URL,
+                        "Quản lý tài khoản" to GoogleAccountSyncManager.GOOGLE_ACCOUNT_URL
                     )
                     googleLinks.forEach { (label, url) ->
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(
-                                    if (url == "__OPEN_GEMINI__") Color(0xFF8B5CF6).copy(alpha = 0.22f)
-                                    else CinemaColors.BgAmoled
-                                )
-                                .border(
-                                    1.dp,
-                                    if (url == "__OPEN_GEMINI__") Color(0xFF8B5CF6)
-                                    else Color(0xFF4285F4).copy(alpha = 0.45f),
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .clickable {
-                                    if (url == "__OPEN_GEMINI__") openGeminiAssistant()
-                                    else onOpenGoogleService(url)
-                                }
-                                .padding(horizontal = 11.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = label,
-                                color = CinemaColors.TextPrimary,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        SecondaryActionButton(
+                            text = label,
+                            enabled = url == "__OPEN_GEMINI__" || profile.isSignedIn,
+                            onClick = {
+                                if (url == "__OPEN_GEMINI__") openGeminiAssistant()
+                                else onOpenGoogleService(url)
+                            }
+                        )
                     }
                 }
             }
@@ -11838,15 +12349,7 @@ class MainActivity : ComponentActivity() {
                                 .clickable { onOpenInFullTab() }
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         )
-                        Text(
-                            text = "Đóng",
-                            color = CinemaColors.Cyan,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier
-                                .clickable { onDismiss() }
-                                .padding(horizontal = 4.dp)
-                        )
+                        SheetCloseButton(onClick = onDismiss)
                     }
                 }
 

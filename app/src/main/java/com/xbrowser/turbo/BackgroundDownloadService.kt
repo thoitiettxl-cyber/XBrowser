@@ -377,7 +377,7 @@ class BackgroundDownloadService : Service() {
         }
         return builder
             .setSmallIcon(android.R.drawable.stat_sys_download)
-            .setContentTitle("XBrowser Turbo • Đang tải ($percent%)")
+            .setContentTitle("XBrowser • Đang tải ($percent%)")
             .setContentText(title)
             .setOngoing(true)
             .setProgress(100, percent.coerceIn(0, 100), percent <= 0)
@@ -416,7 +416,7 @@ class BackgroundDownloadService : Service() {
                 }
                 val n = builder
                     .setSmallIcon(android.R.drawable.stat_sys_download)
-                    .setContentTitle("XBrowser Turbo • Đang tải ($percent%)")
+                    .setContentTitle("XBrowser • Đang tải ($percent%)")
                     .setContentText(title)
                     .setOngoing(true)
                     .setProgress(100, percent.coerceIn(0, 100), percent <= 0)
