@@ -264,6 +264,7 @@ class BrowserTab(
     var loopStartSec by mutableIntStateOf(-1)
     var loopEndSec by mutableIntStateOf(-1)
     val detectedStreams = mutableStateListOf<DetectedStream>()
+    val detectedSubtitles = mutableStateListOf<DetectedSubtitleTrack>()
 
     var webView: WebView? = null
     var documentStartHandler: androidx.webkit.ScriptHandler? = null
@@ -281,6 +282,14 @@ class BrowserTab(
             detectedStreams.removeAt(detectedStreams.lastIndex)
         }
         hasVideo = true
+    }
+
+    fun addDetectedSubtitle(subUrl: String, label: String, referer: String) {
+        if (detectedSubtitles.any { it.url == subUrl }) return
+        detectedSubtitles.add(0, DetectedSubtitleTrack(url = subUrl, label = label, referer = referer))
+        if (detectedSubtitles.size > 10) {
+            detectedSubtitles.removeAt(detectedSubtitles.lastIndex)
+        }
     }
 
     fun resetToHome() {
@@ -312,6 +321,7 @@ class BrowserTab(
         loopStartSec = -1
         loopEndSec = -1
         detectedStreams.clear()
+        detectedSubtitles.clear()
     }
 }
 

@@ -60,6 +60,7 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
@@ -111,6 +112,12 @@ object NativeVideoClassifier {
 fun NativeExoPlayerOverlay(
     request: NativeExoStreamRequest,
     backgroundPlayEnabled: Boolean,
+    bilingualSubEnabled: Boolean = false,
+    subtitleMode: SubtitleDisplayMode = SubtitleDisplayMode.ZH_VI_PINYIN,
+    subtitleFontPx: Int = 16,
+    subtitleOffsetMs: Long = 0L,
+    externalSubtitleCues: List<SubtitleCue> = emptyList(),
+    onOpenSubtitleSettings: () -> Unit = {},
     onRequestPip: () -> Unit,
     onDownloadStream: (String, Boolean) -> Unit,
     onClose: () -> Unit
@@ -137,6 +144,8 @@ fun NativeExoPlayerOverlay(
     var selectedQualityLabel by remember { mutableStateOf("Auto") }
     var activeResolutionText by remember { mutableStateOf("Media3 HW") }
     var currentTracksSnapshot by remember { mutableStateOf<Tracks?>(null) }
+    var embeddedCueText by remember { mutableStateOf("") }
+    var translatedSubLine by remember { mutableStateOf<TranslatedSubtitleLine?>(null) }
 
     val exoPlayer = remember(request.streamUrl) {
         val headers = LinkedHashMap<String, String>()
@@ -208,6 +217,15 @@ fun NativeExoPlayerOverlay(
                     .distinctBy { it.label }
             }
 
+            override fun onCues(cueGroup: CueGroup) {
+                val combined = cueGroup.cues
+                    .mapNotNull { it.text?.toString()?.trim() }
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                    .trim()
+                embeddedCueText = combined
+            }
+
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
                 errorMessage = "Không phát được luồng gốc (${error.errorCodeName}). Hãy thử luồng khác trong Nguồn."
@@ -237,6 +255,24 @@ fun NativeExoPlayerOverlay(
             delay(1400L)
             hudBadge = null
         }
+    }
+
+    // Real-time Chinese-Vietnamese (+ Pinyin) subtitle sync for ExoPlayer (external .srt/.vtt OR embedded stream cues)
+    val activeRawSubText = remember(bilingualSubEnabled, externalSubtitleCues, positionMs, subtitleOffsetMs, embeddedCueText) {
+        if (!bilingualSubEnabled) ""
+        else {
+            val ext = SubtitleFileParser.findActiveCue(externalSubtitleCues, positionMs, subtitleOffsetMs)?.originalText.orEmpty()
+            ext.ifBlank { embeddedCueText }
+        }
+    }
+
+    LaunchedEffect(activeRawSubText, subtitleMode, bilingualSubEnabled) {
+        if (!bilingualSubEnabled || activeRawSubText.isBlank()) {
+            translatedSubLine = null
+            return@LaunchedEffect
+        }
+        val wantPy = (subtitleMode == SubtitleDisplayMode.ZH_VI_PINYIN)
+        translatedSubLine = ChineseViTranslator.translateCue(activeRawSubText, includePinyin = wantPy)
     }
 
     Box(
@@ -395,6 +431,50 @@ fun NativeExoPlayerOverlay(
             }
         }
 
+        // Real-time Chinese-Vietnamese Bilingual Subtitle Overlay inside Hardware ExoPlayer
+        val subLine = translatedSubLine
+        if (bilingualSubEnabled && subLine != null && (subLine.original.isNotBlank() || subLine.vietnamese.isNotBlank())) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 18.dp, end = 18.dp, bottom = if (showHud) 128.dp else 28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xCC060912))
+                    .border(1.dp, Color(0x5538BDF8), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                if (subtitleMode != SubtitleDisplayMode.VI_ONLY && subLine.original.isNotBlank()) {
+                    Text(
+                        text = subLine.original,
+                        color = Color(0xFFF8FAFC),
+                        fontSize = (subtitleFontPx - 1).coerceIn(12, 21).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+                if (subtitleMode == SubtitleDisplayMode.ZH_VI_PINYIN && subLine.pinyin.isNotBlank()) {
+                    Text(
+                        text = subLine.pinyin,
+                        color = Color(0xFFFDE047),
+                        fontSize = (subtitleFontPx - 3).coerceIn(11, 19).sp,
+                        fontWeight = FontWeight.Medium,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+                if (subLine.vietnamese.isNotBlank() && (subtitleMode == SubtitleDisplayMode.VI_ONLY || subLine.vietnamese != subLine.original)) {
+                    Text(
+                        text = subLine.vietnamese,
+                        color = Color(0xFF38BDF8),
+                        fontSize = (subtitleFontPx + 1).coerceIn(14, 24).sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                }
+            }
+        }
+
         // Clean Glass HUD Overlay
         if (showHud) {
             // Top Header
@@ -537,6 +617,10 @@ fun NativeExoPlayerOverlay(
                             panY = 0f
                         }
                     }
+                    ExoChip(
+                        label = if (bilingualSubEnabled) "🇨🇳 ${subtitleMode.shortLabel}" else "🇨🇳 Phụ đề",
+                        accent = if (bilingualSubEnabled) CinemaColors.Emerald else Color.White
+                    ) { onOpenSubtitleSettings() }
                     ExoChip("🖼 PiP", CinemaColors.Violet) { onRequestPip() }
                     ExoChip("🔒 Kho Ẩn", CinemaColors.Emerald) { onDownloadStream(request.streamUrl, true) }
                 }

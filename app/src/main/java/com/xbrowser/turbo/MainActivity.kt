@@ -511,6 +511,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val subtitleFilePickerLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                val cues = SubtitleFileParser.readFromUri(this@MainActivity, uri)
+                if (cues.isNotEmpty()) {
+                    val fileName = queryFileDisplayName(uri).orEmpty().ifBlank { "Phu_de_ngoai.srt" }
+                    externalSubtitleCues = cues
+                    externalSubtitleName = fileName
+                    bilingualSubtitlesEnabled = true
+                    saveCommercialUiPrefs()
+                    applySubtitleConfigToTab(currentTab(), pushExternalCues = true)
+                    showTransientStatus("🇨🇳 Đã nạp $fileName (${cues.size} câu Trung–Việt)")
+                } else {
+                    showTransientStatus("⚠️ Không đọc được tệp phụ đề (.srt / .vtt / .ass)")
+                }
+            }
+        }
+    }
+
     private var blockedAdsCount by mutableIntStateOf(0)
     private var blockedPopupsCount by mutableIntStateOf(0)
 
@@ -545,6 +566,12 @@ class MainActivity : ComponentActivity() {
     private var vaultAes256Enabled by mutableStateOf(false)
     private var tabFreezerEnabled by mutableStateOf(true)
     private var bilingualSubtitlesEnabled by mutableStateOf(false)
+    private var subtitleDisplayMode by mutableStateOf(SubtitleDisplayMode.ZH_VI_PINYIN)
+    private var subtitleFontSizePx by mutableIntStateOf(16)
+    private var subtitleOffsetMs by mutableLongStateOf(0L)
+    private var showSubtitleSheet by mutableStateOf(false)
+    private var externalSubtitleCues by mutableStateOf<List<SubtitleCue>>(emptyList())
+    private var externalSubtitleName by mutableStateOf("")
     private var smartLinkRepairEnabled by mutableStateOf(true)
     private var cleanUrlEnabled by mutableStateOf(true)
     private var antiPhishingEnabled by mutableStateOf(true)
@@ -1206,6 +1233,40 @@ class MainActivity : ComponentActivity() {
             fingerprintShieldEnabled = fingerprintShieldEnabled,
             desktopMode = isDesktopModeEffective(tab)
         )
+    }
+
+    private fun applySubtitleConfigToTab(tab: BrowserTab, pushExternalCues: Boolean = false) {
+        val extJson = if (pushExternalCues) {
+            if (externalSubtitleCues.isNotEmpty()) SubtitleFileParser.toWebViewJson(externalSubtitleCues) else "[]"
+        } else null
+        tab.webView?.evaluateJavascript(
+            ChineseViWebScript.buildInjectScript(
+                enabled = bilingualSubtitlesEnabled,
+                mode = subtitleDisplayMode,
+                fontSizePx = subtitleFontSizePx,
+                offsetMs = subtitleOffsetMs,
+                externalCuesJson = extJson
+            ),
+            null
+        )
+    }
+
+    private fun loadDetectedSubtitleTrack(tab: BrowserTab, track: DetectedSubtitleTrack) {
+        lifecycleScope.launch {
+            val cookie = runCatching { CookieManager.getInstance().getCookie(tab.url).orEmpty() }.getOrDefault("")
+            val ua = resolveUserAgentForTab(tab, track.url)
+            val cues = SubtitleFileParser.downloadAndParse(track.url, track.referer.ifBlank { tab.url }, cookie, ua)
+            if (cues.isNotEmpty()) {
+                externalSubtitleCues = cues
+                externalSubtitleName = track.label
+                bilingualSubtitlesEnabled = true
+                saveCommercialUiPrefs()
+                applySubtitleConfigToTab(tab, pushExternalCues = true)
+                showTransientStatus("🇨🇳 Đã nạp ${track.label} (${cues.size} câu Trung–Việt)")
+            } else {
+                showTransientStatus("⚠️ Không tải được phụ đề từ luồng này")
+            }
+        }
     }
 
     private fun refreshDocumentStartScriptsAllTabs() {
@@ -2345,11 +2406,13 @@ class MainActivity : ComponentActivity() {
                     val orig = cueText?.trim().orEmpty()
                     if (orig.isBlank() || !bilingualSubtitlesEnabled) return
                     lifecycleScope.launch {
-                        val vi = InlineTranslateClient.translateToVietnamese(orig)
-                        val oq = org.json.JSONObject.quote(orig)
-                        val vq = org.json.JSONObject.quote(vi)
+                        val wantPy = (subtitleDisplayMode == SubtitleDisplayMode.ZH_VI_PINYIN)
+                        val translated = ChineseViTranslator.translateCue(orig, includePinyin = wantPy)
+                        val oq = org.json.JSONObject.quote(translated.original)
+                        val vq = org.json.JSONObject.quote(translated.vietnamese)
+                        val pq = org.json.JSONObject.quote(translated.pinyin)
                         tab.webView?.evaluateJavascript(
-                            "if(window.__xbSetSubtitleVi){window.__xbSetSubtitleVi($oq,$vq);}",
+                            "if(window.__xbSetSubtitleZhVi){window.__xbSetSubtitleZhVi($oq,$vq,$pq);}",
                             null
                         )
                     }
@@ -2430,6 +2493,11 @@ class MainActivity : ComponentActivity() {
                     if (streamType != null) {
                         val ref = request.requestHeaders?.get("Referer") ?: tab.url
                         view?.post { tab.addDetectedStream(reqUrl, streamType, ref) }
+                    }
+                    if (SubtitleFileParser.isSubtitleUrl(reqUrl)) {
+                        val ref = request.requestHeaders?.get("Referer") ?: tab.url
+                        val label = SubtitleFileParser.inferTrackLabel(reqUrl)
+                        view?.post { tab.addDetectedSubtitle(reqUrl, label, ref) }
                     }
                     return super.shouldInterceptRequest(view, request)
                 }
@@ -2551,6 +2619,7 @@ class MainActivity : ComponentActivity() {
                             tab.loopStartSec = -1
                             tab.loopEndSec = -1
                             tab.detectedStreams.clear()
+                            tab.detectedSubtitles.clear()
                             prewarmDnsHost(it)
                         }
                     }
@@ -2602,7 +2671,7 @@ class MainActivity : ComponentActivity() {
                     view?.evaluateJavascript(AdBlockEngine.buildDesktopViewportJs(desktopNow), null)
                     view?.evaluateJavascript(VietnameseInputEngine.buildScript(vietnameseImeMode), null)
                     view?.evaluateJavascript(FlagshipWebScripts.buildSmartSelectionJs(), null)
-                    view?.evaluateJavascript(FlagshipWebScripts.buildBilingualSubtitleJs(bilingualSubtitlesEnabled), null)
+                    applySubtitleConfigToTab(tab, pushExternalCues = externalSubtitleCues.isNotEmpty())
                     applySiteRuleToWebView(tab, url ?: tab.url)
                     if (!url.isNullOrBlank() && (url.contains("google.", ignoreCase = true) || url.contains("youtube.com", ignoreCase = true))) {
                         runCatching { CookieManager.getInstance().flush() }
@@ -3255,6 +3324,9 @@ class MainActivity : ComponentActivity() {
         biometricIncognitoLockEnabled = prefs.getBoolean("bio_incognito", false)
         tabFreezerEnabled = prefs.getBoolean("tab_freezer", true)
         bilingualSubtitlesEnabled = prefs.getBoolean("bilingual_sub", false)
+        subtitleDisplayMode = SubtitleDisplayMode.fromCode(prefs.getString("sub_mode", SubtitleDisplayMode.ZH_VI_PINYIN.code))
+        subtitleFontSizePx = prefs.getInt("sub_font_px", 16).coerceIn(13, 22)
+        subtitleOffsetMs = prefs.getLong("sub_offset_ms", 0L).coerceIn(-10_000L, 10_000L)
         smartLinkRepairEnabled = prefs.getBoolean("smart_link_repair", true)
         cleanUrlEnabled = prefs.getBoolean("clean_url", true)
         antiPhishingEnabled = prefs.getBoolean("anti_phishing", true)
@@ -3289,6 +3361,9 @@ class MainActivity : ComponentActivity() {
             .putBoolean("bio_incognito", biometricIncognitoLockEnabled)
             .putBoolean("tab_freezer", tabFreezerEnabled)
             .putBoolean("bilingual_sub", bilingualSubtitlesEnabled)
+            .putString("sub_mode", subtitleDisplayMode.code)
+            .putInt("sub_font_px", subtitleFontSizePx)
+            .putLong("sub_offset_ms", subtitleOffsetMs)
             .putBoolean("smart_link_repair", smartLinkRepairEnabled)
             .putBoolean("clean_url", cleanUrlEnabled)
             .putBoolean("anti_phishing", antiPhishingEnabled)
@@ -3712,6 +3787,7 @@ class MainActivity : ComponentActivity() {
                     selectedWebText = ""
                     selectedWebTranslation = null
                 }
+                showSubtitleSheet -> showSubtitleSheet = false
                 activeExoStream != null -> activeExoStream = null
                 showLibrarySheet -> showLibrarySheet = false
                 showVaultSheet -> closeVaultOverlay()
@@ -4326,17 +4402,74 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            // Engine+ v7.0 Native Media3 ExoPlayer Hardware Video Overlay
+            // Engine+ v7.0 Native Media3 ExoPlayer Hardware Video Overlay (with Chinese-Vietnamese Bilingual Subtitles)
             val exoReq = activeExoStream
             if (exoReq != null) {
                 NativeExoPlayerOverlay(
                     request = exoReq,
                     backgroundPlayEnabled = backgroundPlayGlobal,
+                    bilingualSubEnabled = bilingualSubtitlesEnabled,
+                    subtitleMode = subtitleDisplayMode,
+                    subtitleFontPx = subtitleFontSizePx,
+                    subtitleOffsetMs = subtitleOffsetMs,
+                    externalSubtitleCues = externalSubtitleCues,
+                    onOpenSubtitleSettings = { showSubtitleSheet = true },
                     onRequestPip = { enterVideoPip() },
                     onDownloadStream = { url, toVault ->
                         startHyperDownload(activeTab, url, toVault = toVault)
                     },
                     onClose = { activeExoStream = null }
+                )
+            }
+
+            // v7.1 Chinese-Vietnamese Bilingual Subtitle Settings & External Track Sheet
+            AnimatedVisibility(
+                visible = showSubtitleSheet,
+                enter = fadeIn(),
+                exit = fadeOut()
+            ) {
+                ChineseViSubtitleSheet(
+                    enabled = bilingualSubtitlesEnabled,
+                    mode = subtitleDisplayMode,
+                    fontSizePx = subtitleFontSizePx,
+                    offsetMs = subtitleOffsetMs,
+                    externalTrackName = externalSubtitleName,
+                    externalCueCount = externalSubtitleCues.size,
+                    detectedTracks = activeTab.detectedSubtitles.toList(),
+                    onToggleEnabled = { enabled ->
+                        bilingualSubtitlesEnabled = enabled
+                        saveCommercialUiPrefs()
+                        applySubtitleConfigToTab(activeTab, pushExternalCues = externalSubtitleCues.isNotEmpty())
+                    },
+                    onSelectMode = { mode ->
+                        subtitleDisplayMode = mode
+                        if (!bilingualSubtitlesEnabled) bilingualSubtitlesEnabled = true
+                        saveCommercialUiPrefs()
+                        applySubtitleConfigToTab(activeTab, pushExternalCues = false)
+                    },
+                    onFontSizeChange = { px ->
+                        subtitleFontSizePx = px
+                        saveCommercialUiPrefs()
+                        applySubtitleConfigToTab(activeTab, pushExternalCues = false)
+                    },
+                    onOffsetChange = { off ->
+                        subtitleOffsetMs = off
+                        saveCommercialUiPrefs()
+                        applySubtitleConfigToTab(activeTab, pushExternalCues = false)
+                    },
+                    onPickLocalSubtitleFile = {
+                        subtitleFilePickerLauncher.launch(arrayOf("*/*"))
+                    },
+                    onLoadDetectedTrack = { track ->
+                        loadDetectedSubtitleTrack(activeTab, track)
+                    },
+                    onClearExternalTrack = {
+                        externalSubtitleCues = emptyList()
+                        externalSubtitleName = ""
+                        applySubtitleConfigToTab(activeTab, pushExternalCues = true)
+                        showTransientStatus("Đã xóa tệp phụ đề ngoài")
+                    },
+                    onDismiss = { showSubtitleSheet = false }
                 )
             }
 
@@ -5148,6 +5281,14 @@ class MainActivity : ComponentActivity() {
                 }
 
                 TurboControlButton(
+                    label = if (bilingualSubtitlesEnabled) "🇨🇳 ${subtitleDisplayMode.shortLabel}" else "🇨🇳 Phụ đề",
+                    accent = if (bilingualSubtitlesEnabled) CinemaColors.Emerald else CinemaColors.TextSecondary
+                ) {
+                    triggerHaptic()
+                    showSubtitleSheet = true
+                }
+
+                TurboControlButton(
                     label = if (expandedStudio) "▴ Gọn" else "▾ Thêm",
                     accent = if (expandedStudio) CinemaColors.Cyan else CinemaColors.TextSecondary
                 ) {
@@ -5199,12 +5340,10 @@ class MainActivity : ComponentActivity() {
                     TurboControlButton("🪟 Thu nhỏ", accent = CinemaColors.Violet) { launchInAppMiniPlayer(tab) }
                     TurboControlButton("🖼 PiP") { enterVideoPip() }
                     TurboControlButton(
-                        label = if (bilingualSubtitlesEnabled) "🌐 Phụ đề: Bật" else "🌐 Phụ đề",
+                        label = if (bilingualSubtitlesEnabled) "🇨🇳 ${subtitleDisplayMode.shortLabel}" else "🇨🇳 Trung–Việt",
                         accent = if (bilingualSubtitlesEnabled) CinemaColors.Emerald else CinemaColors.TextPrimary
                     ) {
-                        bilingualSubtitlesEnabled = !bilingualSubtitlesEnabled
-                        saveCommercialUiPrefs()
-                        tab.webView?.evaluateJavascript(FlagshipWebScripts.buildBilingualSubtitleJs(bilingualSubtitlesEnabled), null)
+                        showSubtitleSheet = true
                     }
                     TurboControlButton("🚀 Nguồn (${tab.detectedStreams.size})", accent = CinemaColors.Cyan) { showStreamSheet = true }
                     TurboControlButton("🔊 ${tab.audioBoostPercent}%", accent = if (tab.audioBoostPercent > 100) CinemaColors.Flame else CinemaColors.TextPrimary) { cycleAudioBoost(tab) }
@@ -6922,16 +7061,27 @@ class MainActivity : ComponentActivity() {
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(
-                                    title = "🌐 Phụ Đề Song Ngữ AI (Việt-Anh)",
-                                    subtitle = "Dịch trực tiếp phụ đề YouTube / .vtt",
+                                    title = "🇨🇳 Phụ Đề Song Ngữ Trung – Việt Pro",
+                                    subtitle = "${subtitleDisplayMode.label} • Pinyin, cỡ chữ ${subtitleFontSizePx}px & nạp .srt/.vtt",
                                     checked = bilingualSubtitlesEnabled
                                 ) { enabled ->
                                     bilingualSubtitlesEnabled = enabled
                                     saveCommercialUiPrefs()
-                                    activePageTab.webView?.evaluateJavascript(
-                                        FlagshipWebScripts.buildBilingualSubtitleJs(enabled),
-                                        null
-                                    )
+                                    applySubtitleConfigToTab(activePageTab, pushExternalCues = externalSubtitleCues.isNotEmpty())
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            showShieldSheet = false
+                                            showSubtitleSheet = true
+                                        }
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("⚙️ Tùy chỉnh Pinyin, cỡ chữ & nạp file .srt/.vtt", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Mở ›", color = CinemaColors.Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                                 HorizontalDivider(color = CinemaColors.Border.copy(alpha = 0.35f))
                                 ShieldToggleRow(

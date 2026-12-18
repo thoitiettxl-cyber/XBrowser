@@ -1,6 +1,13 @@
-# XBrowser Turbo v7.0.0 Engine+ Edition
+# XBrowser Turbo v7.1.0 Engine+ Edition
 
-Trình duyệt web Android **kiến trúc lõi Engine+ (vượt xa WebView gốc)** được xây dựng trên Kotlin + Jetpack Compose + Material Design 3 + AndroidX WebKit (`document_start`) + **AndroidX Media3 ExoPlayer phần cứng**, kết hợp giao diện Kính Lỏng tối giản gọn gàng và toàn bộ hệ sinh thái thương mại.
+Trình duyệt web Android **kiến trúc lõi Engine+ (vượt xa WebView gốc)** được xây dựng trên Kotlin + Jetpack Compose + Material Design 3 + AndroidX WebKit (`document_start`) + **AndroidX Media3 ExoPlayer phần cứng** + **Phụ Đề Trung – Việt Pro (Pinyin + .SRT/.VTT/.ASS)**, kết hợp giao diện Kính Lỏng tối giản gọn gàng và toàn bộ hệ sinh thái thương mại.
+
+## Nâng cấp Phụ Đề Trung – Việt Pro v7.1.0
+
+- **🇨🇳 Bộ Dịch Phụ Đề Trung – Việt & Pinyin Thông Minh (`ChineseViSubtitleEngine.kt`)**: Tự động nhận diện chữ Hán **Giản Thể (`zh-CN`) / Phồn Thể (`zh-TW`)**, dịch mượt sang Tiếng Việt kèm **phiên âm Pinyin có dấu** trong 1 lần gọi duy nhất + bộ nhớ đệm **LRU 2.000 câu** (tua lại hiển thị tức thì 0 ms).
+- **3 Chế Độ Hiển Thị & Tùy Chỉnh Trực Quan**: Chọn nhanh **`🇨🇳 Trung + Pinyin + Việt`**, **`🇨🇳 Trung – Việt`**, hoặc **`🇻🇳 Chỉ Tiếng Việt`**, chỉnh cỡ chữ `13px–22px` có khung xem trước trực tiếp & chỉnh độ lệch đồng bộ thời gian `-10s → +10s` (`±0.5s`).
+- **Đa Nền Tảng + Toàn Màn Hình + ExoPlayer Phần Cứng**: Tự bắt phụ đề trên **YouTube, Bilibili, iQIYI, WeTV, Video.js, JWPlayer, Plyr, ArtPlayer, HTML5 `<track>` (tự bật track tiếng Trung bị ẩn & xuyên iframe)**, giữ nguyên phụ đề khi vào **Toàn màn hình (Fullscreen)** và dịch trực tiếp ngay trong **Trình phát phần cứng Media3 ExoPlayer** (`onCues` + file ngoài).
+- **📂 Nạp Phụ Đề Ngoài `.srt` / `.vtt` / `.ass` & Tự Bắt Track Mạng**: Cho phép mở file phụ đề từ bộ nhớ máy hoặc bấm nạp 1 chạm các luồng `.vtt`/`.srt` tự bắt được trên trang web.
 
 ## Nâng cấp Kiến Trúc Lõi Engine+ v7.0.0
 
