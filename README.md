@@ -4,6 +4,26 @@ XBrowser is a fast, lightweight Android web browser built with Kotlin and Jetpac
 
 The v8.0.0 release focuses on a cleaner, friendlier interface while keeping the browser engine and existing features intact.
 
+## Screenshots
+
+### Home, onboarding, and browsing
+
+| Home | Onboarding | Loaded page |
+| --- | --- | --- |
+| <img src="docs/screenshots/home.png" width="220" alt="XBrowser home screen with Liquid Glass search bar and cached favicons"> | <img src="docs/screenshots/onboarding.png" width="220" alt="XBrowser onboarding with live theme preview"> | <img src="docs/screenshots/page.png" width="220" alt="Wikipedia loaded with HTTPS lock indicator"> |
+
+### Control Center and privacy sheets
+
+| Control Center | Privacy dashboard | Private vault |
+| --- | --- | --- |
+| <img src="docs/screenshots/control-center.png" width="220" alt="Control Center while viewing a page with Current page actions first"> | <img src="docs/screenshots/privacy.png" width="220" alt="Privacy dashboard with three key metrics and loaded filter count"> | <img src="docs/screenshots/vault.png" width="220" alt="Private vault first-open PIN setup screen"> |
+
+### Error states
+
+| Offline | Invalid SSL certificate |
+| --- | --- |
+| <img src="docs/screenshots/offline.png" width="220" alt="Offline error screen with reason and Reload button"> | <img src="docs/screenshots/ssl-error.png" width="220" alt="Expired certificate SSL error screen with Reload button"> |
+
 ## Highlights
 
 ### Liquid Glass interface
