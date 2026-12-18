@@ -618,117 +618,73 @@ object AdBlockEngine {
                         (document.head || document.documentElement).appendChild(style);
                     }
 
-                    // Build SVG GPU filters via pure createElementNS (100% CSP TrustedHTML compliant — ZERO innerHTML!).
-                    // Never breaks on YouTube/Google TrustedHTML policies, and never applies url(#...) unless the filter node exists.
-                    window.__xbEnsureSharpSvg = function(targetDoc) {
-                        var doc = targetDoc || document;
-                        if (!doc) return false;
-                        if (doc.getElementById('__xb_sharp_svg')) return true;
-                        try {
-                            var svgNs = 'http://www.w3.org/2000/svg';
-                            var svg = doc.createElementNS(svgNs, 'svg');
-                            svg.setAttribute('id', '__xb_sharp_svg');
-                            svg.setAttribute('width', '0');
-                            svg.setAttribute('height', '0');
-                            svg.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden;pointer-events:none;';
-                            var defs = doc.createElementNS(svgNs, 'defs');
-
-                            function makeFilter(id, kernel, sat, slope, intercept, colorMatrix) {
-                                var f = doc.createElementNS(svgNs, 'filter');
-                                f.setAttribute('id', id);
-                                f.setAttribute('color-interpolation-filters', 'sRGB');
-                                if (kernel) {
-                                    var cm = doc.createElementNS(svgNs, 'feConvolveMatrix');
-                                    cm.setAttribute('order', '3');
-                                    cm.setAttribute('kernelMatrix', kernel);
-                                    cm.setAttribute('edgeMode', 'duplicate');
-                                    cm.setAttribute('preserveAlpha', 'true');
-                                    f.appendChild(cm);
-                                }
-                                if (colorMatrix) {
-                                    var mx = doc.createElementNS(svgNs, 'feColorMatrix');
-                                    mx.setAttribute('type', 'matrix');
-                                    mx.setAttribute('values', colorMatrix);
-                                    f.appendChild(mx);
-                                } else if (sat !== null && sat !== undefined) {
-                                    var cs = doc.createElementNS(svgNs, 'feColorMatrix');
-                                    cs.setAttribute('type', 'saturate');
-                                    cs.setAttribute('values', String(sat));
-                                    f.appendChild(cs);
-                                }
-                                if (slope !== null && slope !== undefined) {
-                                    var ct = doc.createElementNS(svgNs, 'feComponentTransfer');
-                                    ['feFuncR', 'feFuncG', 'feFuncB'].forEach(function(tag) {
-                                        var fn = doc.createElementNS(svgNs, tag);
-                                        fn.setAttribute('type', 'linear');
-                                        fn.setAttribute('slope', String(slope));
-                                        fn.setAttribute('intercept', String(intercept || 0));
-                                        ct.appendChild(fn);
-                                    });
-                                    f.appendChild(ct);
-                                }
-                                defs.appendChild(f);
-                            }
-
-                            makeFilter('__xb_sharp_hd', '0 -0.09 0 -0.09 1.36 -0.09 0 -0.09 0', 1.05, 1.03, -0.01, null);
-                            makeFilter('__xb_sharp_4k', '0 -0.16 0 -0.16 1.64 -0.16 0 -0.16 0', 1.11, 1.06, -0.02, null);
-                            makeFilter('__xb_color_vivid', null, 1.16, 1.05, -0.015, null);
-                            makeFilter('__xb_color_warm', null, null, null, null, '1.06 0.04 0 0 0  0.02 1.02 0 0 0  0 0 0.90 0 0  0 0 0 1 0');
-                            makeFilter('__xb_color_night', null, null, null, null, '0.90 0 0 0 0  0 0.86 0 0 0  0 0 0.78 0 0  0 0 0 1 0');
-                            makeFilter('__xb_color_bw', null, 0, 1.08, -0.02, null);
-
-                            svg.appendChild(defs);
-                            var host = doc.body || doc.documentElement;
-                            if (!host) return false;
-                            host.appendChild(svg);
-                            return !!doc.getElementById('__xb_sharp_svg');
-                        } catch (e) {
-                            return false;
-                        }
-                    };
-                    window.__xbEnsureSharpSvg(document);
-
+                    // Native GPU-accelerated Cinema Video Color & Sharpness Engine (100% CSP TrustedHTML compliant).
+                    // Never uses SVG <feConvolveMatrix> on hardware <video> layers (which causes harsh X-ray edge halos
+                    // and white over-exposure on Android Chromium/Skia GPU video surfaces).
                     window.__xbColorPreset = window.__xbColorPreset || 'natural';
 
                     window.__xbApplySharpness = function(v) {
                         if (!v || !v.style) return;
                         var lvl = window.__xbSharpLevel || 0;
                         var preset = window.__xbColorPreset || 'natural';
-                        var hasNightInvert = !!(document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive);
-                        // Never force will-change:filter on <video>
+                        var isTopDoc = (v.ownerDocument === document);
+                        // Only counter-invert top-level videos when Night Mode is active; iframe videos are already
+                        // counter-inverted by the iframe CSS rule and must NOT be inverted a third time (X-ray bug).
+                        var hasNightInvert = isTopDoc && !!(document.getElementById('__xb_night_mode_css') || window.__xbNightInvertActive);
                         v.style.removeProperty('will-change');
                         if (lvl === 0 && preset === 'natural' && !hasNightInvert) {
                             v.style.removeProperty('filter');
                             v.style.removeProperty('image-rendering');
                             return;
                         }
-                        var targetDoc = v.ownerDocument || document;
-                        window.__xbEnsureSharpSvg(targetDoc);
-                        var hasSvgId = function(id) { return !!(targetDoc && targetDoc.getElementById(id)); };
                         var filters = [];
                         if (hasNightInvert) {
                             filters.push('invert(1) hue-rotate(180deg)');
                         }
+                        // Compute unified, gentle cinema tone curve (clamped to prevent highlight clipping or X-ray look)
+                        var contrast = 1.0;
+                        var saturate = 1.0;
+                        var brightness = 1.0;
+                        var sepia = 0.0;
+                        var grayscale = 0.0;
+
                         if (lvl === 2) {
-                            if (hasSvgId('__xb_sharp_4k')) filters.push('url(#__xb_sharp_4k)');
-                            else filters.push('contrast(1.06) saturate(1.10) brightness(1.01)');
+                            // 4K HDR Cinema: crisp micro-contrast + rich natural color, zero white haze
+                            contrast = 1.08;
+                            saturate = 1.13;
+                            brightness = 1.015;
                         } else if (lvl === 1) {
-                            if (hasSvgId('__xb_sharp_hd')) filters.push('url(#__xb_sharp_hd)');
-                            else filters.push('contrast(1.03) saturate(1.05)');
+                            // HD+ Natural: subtle clarity boost
+                            contrast = 1.04;
+                            saturate = 1.06;
+                            brightness = 1.005;
                         }
+
                         if (preset === 'vivid') {
-                            if (hasSvgId('__xb_color_vivid')) filters.push('url(#__xb_color_vivid)');
-                            else filters.push('contrast(1.05) saturate(1.16)');
+                            contrast = Math.min(1.12, contrast + 0.04);
+                            saturate = Math.min(1.20, saturate + 0.09);
                         } else if (preset === 'warm') {
-                            if (hasSvgId('__xb_color_warm')) filters.push('url(#__xb_color_warm)');
-                            else filters.push('sepia(0.14) saturate(1.10)');
+                            sepia = 0.10;
+                            saturate = Math.min(1.16, saturate + 0.04);
+                            contrast = Math.min(1.10, contrast + 0.02);
                         } else if (preset === 'night') {
-                            if (hasSvgId('__xb_color_night')) filters.push('url(#__xb_color_night)');
-                            else filters.push('brightness(0.86) contrast(0.96)');
+                            brightness = 0.86;
+                            contrast = Math.min(1.0, contrast * 0.96);
+                            sepia = 0.06;
                         } else if (preset === 'bw') {
-                            if (hasSvgId('__xb_color_bw')) filters.push('url(#__xb_color_bw)');
-                            else filters.push('grayscale(1) contrast(1.08)');
+                            grayscale = 1.0;
+                            contrast = Math.min(1.12, contrast + 0.05);
                         }
+
+                        if (Math.abs(contrast - 1.0) > 0.004) filters.push('contrast(' + contrast.toFixed(3) + ')');
+                        if (Math.abs(brightness - 1.0) > 0.004) filters.push('brightness(' + brightness.toFixed(3) + ')');
+                        if (grayscale > 0.01) {
+                            filters.push('grayscale(1)');
+                        } else if (Math.abs(saturate - 1.0) > 0.004) {
+                            filters.push('saturate(' + saturate.toFixed(3) + ')');
+                        }
+                        if (sepia > 0.004) filters.push('sepia(' + sepia.toFixed(2) + ')');
+
                         if (filters.length > 0) {
                             v.style.filter = filters.join(' ');
                         } else {

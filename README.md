@@ -1,6 +1,11 @@
-# XBrowser Turbo v6.0.0 Commercial Edition
+# XBrowser Turbo v6.1.0 Commercial Edition
 
-Trình duyệt web Android **bản thương mại hoàn chỉnh** (Kotlin + Jetpack Compose + R8 Release tối ưu) — tích hợp trọn bộ 11 nâng cấp thương mại v6.0 (**Build Release ký số tối ưu R8**, **Crash Guard & Quản lý Cache**, **Màn hình chào mừng 3 bước**, **Kéo tải lại Pull-to-Refresh & Rung xúc giác 120Hz**, **Trung tâm Quyền riêng tư**, **Bộ lọc chặn QC động ABPVN + AdList**, **Chống Lừa Đảo & SSL Guard**, **Clean URL chống theo dõi**, **Két Mật Khẩu mã hóa AES-256 & Tự động điền**, **Phím tắt giữ lâu Icon App**, **Widget Thanh Tìm Kiếm Kính Lỏng ngoài màn hình chính**) cùng **Tự Sửa Link Lách Luật**, **12 nâng cấp Flagship v5.0**, **Kho Ẩn đa định dạng**, **Gọi AI Gemini** và **Đồng bộ Tài khoản Google**.
+Trình duyệt web Android **bản thương mại hoàn chỉnh** (Kotlin + Jetpack Compose + R8 Release tối ưu) — tinh gọn giao diện mượt mà kiểu Chrome/Safari (**bỏ thanh tìm kiếm kép ở Trang chủ**, **thanh địa chỉ gọn gàng hiện tên miền sạch**, **thanh Video Turbo gom gọn 1 hàng mở rộng theo nhu cầu**, **thanh điều hướng đáy 5 nút chuẩn mực**, **Trung tâm Điều khiển 4 Tab gọn gàng** và **tinh chỉnh bộ lọc 4K HDR màu tự nhiên chuẩn GPU CSS, hết hoàn toàn lỗi lớp phủ trắng/X-quang**) kết hợp trọn bộ 11 nâng cấp thương mại v6.0, **Tự Sửa Link Lách Luật**, **12 nâng cấp Flagship v5.0**, **Kho Ẩn đa định dạng**, **Gọi AI Gemini** và **Đồng bộ Tài khoản Google**.
+
+## Nâng cấp Trải nghiệm & Sửa lỗi v6.1.0
+
+- **✨ Tinh chỉnh 4K HDR tự nhiên (Sửa lỗi lớp phủ cao / giống chụp X-quang)**: Gỡ bỏ hoàn toàn bộ lọc SVG `<feConvolveMatrix>` gây lỗi lớp phủ sáng & viền X-quang trên phần cứng WebView GPU Android, thay bằng bộ lọc màu GPU CSS tự nhiên tinh chỉnh êm mắt (giới hạn ngưỡng chống cháy sáng) và chặn đảo ngược màu 2 lần trong iframe khi bật Nền Tối.
+- **🧭 Giao diện tinh gọn & thoáng mắt**: Loại bỏ thanh tìm kiếm trùng lặp ở Trang chủ, tối giản Thanh địa chỉ (chỉ hiện tên miền gọn gàng khi đang đọc, chạm mới hiện toàn bộ URL), gom Thanh Video Turbo về **1 hàng duy nhất** (`▾ Thêm` khi cần), làm dịu ánh viền Kính Lỏng, chuẩn hóa Thanh đáy **5 nút tối giản** và tổ chức lại toàn bộ Cài đặt thành **Trung tâm Điều khiển 4 Tab** (`⚡ Nhanh` · `🛡️ Bảo mật` · `🎨 Giao diện` · `🚀 Công cụ`).
 
 ## 11 Nâng cấp Bản Thương Mại v6.0.0
 
